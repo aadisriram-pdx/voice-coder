@@ -5,6 +5,7 @@
  *   GET  /api/config           where the agent server is; which helpers are on
  *   GET  /api/deepgram/token   short-lived Deepgram token (browser streams audio to Deepgram itself)
  *   POST /api/recap            recap summary (Sonnet 5.5, medium effort)
+ *   POST /api/ack              instant "starting on it" sentence (Haiku)
  *   GET  *                     web app, SPA fallback
  * No agent and no audio pass through here.
  */
@@ -14,6 +15,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { extname, join, normalize, sep } from 'node:path';
 import type { DeepgramToken, HostConfig } from './api.ts';
 import { bearer, json, tokenMatches } from './http.ts';
+import { handleAck, type AckWriterFn } from './ack.ts';
 import { handleRecap, type RecapSummarizerFn } from './recap.ts';
 
 export interface WebHostOptions {
@@ -23,6 +25,8 @@ export interface WebHostOptions {
   /** Mints a short-lived Deepgram token; null when no Deepgram key is configured. */
   deepgramToken: (() => Promise<DeepgramToken>) | null;
   recap: RecapSummarizerFn | null;
+  /** Writes the instant "starting on it" sentence; null without an Anthropic key. */
+  ack?: AckWriterFn | null;
 }
 
 export interface WebHost {
@@ -56,7 +60,7 @@ export function createWebHost(opts: WebHostOptions): WebHost {
     if (path.startsWith('/api/')) {
       if (!tokenMatches(opts.accessToken, bearer(req))) return json(res, 401, { error: 'Access code required.' });
       if (path === '/api/config' && req.method === 'GET') {
-        const cfg: HostConfig = { agentUrl: opts.agentUrl, deepgram: !!opts.deepgramToken, recap: !!opts.recap };
+        const cfg: HostConfig = { agentUrl: opts.agentUrl, deepgram: !!opts.deepgramToken, recap: !!opts.recap, ack: !!opts.ack };
         return json(res, 200, cfg);
       }
       if (path === '/api/deepgram/token' && req.method === 'GET') {
@@ -70,6 +74,11 @@ export function createWebHost(opts: WebHostOptions): WebHost {
       if (path === '/api/recap' && req.method === 'POST') {
         if (!opts.recap) return json(res, 503, { error: 'Recap summaries are not configured.' });
         void handleRecap(req, res, opts.recap);
+        return;
+      }
+      if (path === '/api/ack' && req.method === 'POST') {
+        if (!opts.ack) return json(res, 503, { error: 'Acknowledgements are not configured.' });
+        void handleAck(req, res, opts.ack);
         return;
       }
       return json(res, 404, { error: 'Not found.' });

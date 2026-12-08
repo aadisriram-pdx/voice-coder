@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { CONTINUING, gist, parseCommand, ProgressLoop, RecapBook, spokenNarration, spokenTool, type RecapRequest, type TurnRecord } from '../src/index.ts';
+import { ackFallback, CONTINUING, gist, parseCommand, ProgressLoop, RecapBook, spokenNarration, spokenTool, type RecapRequest, type TurnRecord } from '../src/index.ts';
 
 const turn = (n: number, prompt: string, voice: string, status: TurnRecord['status'] = 'completed'): TurnRecord => ({ turnId: `turn-${n}`, prompt, voice, status });
 
@@ -14,6 +14,18 @@ describe('parseCommand', () => {
 });
 
 describe('spoken helpers', () => {
+  it('ackFallback: a short "starting on it" sentence in our words, not the user\'s phrasing', () => {
+    const said: Record<string, string> = {
+      'I want to build a weather app': 'On it — building a weather app.',
+      'build an app that gives me the names of the tennis players': 'On it — building an app that gives you the names.',
+      "Hey Claude, I'd like you to add dark mode to my settings page": 'On it — adding dark mode to your settings page.',
+      'can you run the tests': 'On it — running the tests.',
+      'the checkout tests are flaky': 'On it — taking a look now.',
+      'um': 'On it — taking a look now.',
+    };
+    for (const [p, out] of Object.entries(said)) assert.equal(ackFallback(p), out, p);
+  });
+
   it('gist strips filler and keeps the first clause', () => {
     assert.equal(gist('Can you please fix the flaky checkout tests? They time out.'), 'fix the flaky checkout tests');
     assert.equal(gist('Hey Claude, add a login page, and then deploy it'), 'add a login page');
@@ -51,7 +63,7 @@ describe('spoken helpers', () => {
 describe('ProgressLoop', () => {
   it('announces at once, then the newest update after each 5 s of silence, else "continuing"', () => {
     const p = new ProgressLoop();
-    assert.equal(p.onPrompt('Please fix the flaky checkout tests.', 0), 'Working on fix the flaky checkout tests now.');
+    assert.equal(p.onPrompt('Please fix the flaky checkout tests.', 0), 'On it — fixing the flaky checkout tests.');
     assert.equal(p.tick(4999, true), null, 'not yet 5 s');
     p.onEvent({ type: 'tool_start', name: 'read', args: { path: 'e2e/checkout.spec.ts' } });
     p.onEvent({ type: 'tool_start', name: 'bash', args: { command: 'pnpm test checkout' } });

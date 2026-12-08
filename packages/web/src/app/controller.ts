@@ -22,7 +22,8 @@
  *   "Claude recap" / "recap" -> instant recap of the last 3 turns (Haiku text
  *   if prefetched, else built from the turns' voice replies); each further
  *   "recap" goes one turn back (next step precomputed); "done" returns.
- *   Prompts to the agent -> "Working on <gist> now." immediately, then the
+ *   Prompts to the agent -> a short "starting on it" sentence at once (model-
+ *   written via ackWriter within 1.2 s, else built in), then the
  *   latest update after every 5 s of silence until the reply arrives.
  *   Middleware speech is an "announcement": spoken, interruptible, not karaoke.
  *
@@ -167,7 +168,7 @@ export interface AppControllerDeps {
   bargeIn?: boolean;
   /** Fast-model recap text (server /api/recap). Without it recaps are deterministic only. */
   recapSummarizer?: RecapSummarizer | null;
-  /** Speak "Working on…" and progress updates while the agent works (default true). */
+  /** Speak the "starting on it" acknowledgement and progress updates while the agent works (default true). */
   progressUpdates?: boolean;
   /** Silence before a progress update (default 5000 ms). */
   progressIntervalMs?: number;
@@ -180,7 +181,12 @@ export interface AppControllerDeps {
   micMode?: MicMode;
   /** Persists the shelf on this device (default: memory only). */
   shelfStore?: ShelfStore;
+  /** Writes the instant "starting on it" sentence (server /api/ack). Without it the built-in one is said. */
+  ackWriter?: ((prompt: string) => Promise<string>) | null;
 }
+
+/** How long a prompt's acknowledgement waits for the model's sentence before the built-in one. */
+export const ACK_WAIT_MS = 1200;
 
 /** How long a recap waits for a summary that is being written before using the built-in one. */
 export const RECAP_WAIT_MS = 6000;
@@ -231,6 +237,9 @@ export class AppController {
   /** When the option being read started playing. */
   #askOptionStartedAt: number | null = null;
   #recapSeq = 0;
+  #ackWriter: ((prompt: string) => Promise<string>) | null;
+  /** Bumped when an acknowledgement is no longer wanted (reply arrived, newer prompt). */
+  #ackSeq = 0;
   /** Last text heard while armed that wasn't the user (echo): the stream must restart before it listens. */
   #armedText = '';
   #micErrors = 0;
@@ -250,6 +259,7 @@ export class AppController {
     this.#progressUpdates = deps.progressUpdates ?? true;
     this.#askGapMs = deps.askGapMs ?? DEFAULT_GAP_MS;
     this.#shelfStore = deps.shelfStore ?? null;
+    this.#ackWriter = deps.ackWriter ?? null;
     this.#state = {
       mode: deps.initialMode ?? 'voice',
       connection: this.#gw.connection,
@@ -512,9 +522,9 @@ export class AppController {
 
     this.#dispatch({ type: 'local_user', text, via });
     this.#set({ notice: null });
-    const working = this.#progress.onPrompt(text, this.#now());
+    const fallback = this.#progress.onPrompt(text, this.#now());
     this.#gw.prompt(text).catch((err: unknown) => this.#fail(err));
-    if (this.#progressUpdates) void this.#announce(working);
+    if (this.#progressUpdates) this.#acknowledge(text, fallback);
     return 'prompted';
   }
 
@@ -585,10 +595,33 @@ export class AppController {
     this.#dispatch({ type: 'local_answer', turnId: q.turnId, answer, via });
     this.#set({ notice: null });
     const label = answer.kind === 'option' ? (q.question?.options[answer.index]?.label ?? 'that') : answer.text;
-    const working = this.#progress.onPrompt(label, this.#now());
+    this.#progress.onPrompt(label, this.#now());
     this.#gw.answer(q.turnId, answer).catch((err: unknown) => this.#fail(err));
-    if (this.#progressUpdates) void this.#announce(working);
+    if (this.#progressUpdates) {
+      this.#ackSeq++;
+      void this.#announce(answer.kind === 'option' ? `Okay, going with ${label.replace(/[.!?]+$/, '')}.` : 'Okay, going with that.');
+    }
     return 'answered';
+  }
+
+  /**
+   * The instant "starting on it" sentence: the model's (ackWriter) if it
+   * arrives within ACK_WAIT_MS, else the built-in one. Dropped if the reply
+   * (or another prompt) got there first, or the user is talking.
+   */
+  #acknowledge(prompt: string, fallback: string) {
+    const seq = ++this.#ackSeq;
+    if (!this.#ackWriter) {
+      void this.#announce(fallback);
+      return;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((r) => (timer = setTimeout(() => r(null), ACK_WAIT_MS)));
+    void Promise.race([this.#ackWriter(prompt).catch(() => null), late]).then((text) => {
+      clearTimeout(timer);
+      if (seq !== this.#ackSeq || isUserTalking(this.#state) || this.#audible()) return;
+      void this.#announce(text?.trim() || fallback);
+    });
   }
 
   abort(): boolean {
@@ -696,6 +729,7 @@ export class AppController {
       this.#prompts.set(e.turnId, e.prompt);
     }
     if (e.type === 'turn_end') {
+      this.#ackSeq++; // a late acknowledgement must not talk over the reply
       this.#stopAnnouncement(); // the reply takes over from progress updates
       const r = e.result;
       this.#book.record({ turnId: r.turnId, prompt: this.#prompts.get(r.turnId) ?? '', voice: r.response.voice, status: r.status });

@@ -5,6 +5,7 @@
 import { createAnthropicClient } from '@voice-coder/coding-agent';
 import { createDeepgramClient } from '@voice-coder/deepgram';
 import { ConfigError, loadConfig } from './config.ts';
+import { createAckWriter } from './ack.ts';
 import { createRecapSummarizer } from './recap.ts';
 import { createWebHost } from './server.ts';
 
@@ -26,13 +27,14 @@ const host = createWebHost({
   recap: cfg.anthropicApiKey
     ? createRecapSummarizer(createAnthropicClient({ apiKey: cfg.anthropicApiKey, model: cfg.recapModel, effort: cfg.recapEffort }))
     : null,
+  ack: cfg.anthropicApiKey ? createAckWriter(createAnthropicClient({ apiKey: cfg.anthropicApiKey, model: cfg.ackModel, effort: null })) : null,
 });
 
 host.server.listen(Number(process.env.PORT) || cfg.port, '0.0.0.0', () => {
   const addr = host.server.address();
   const port = typeof addr === 'object' && addr ? addr.port : cfg.port;
   console.log(`[web] Voice Coder on http://localhost:${port}  (agent: ${cfg.agentUrl})`);
-  console.log(`[web] speech: ${dg ? 'Deepgram (browser, short-lived tokens)' : 'browser fallback (no Deepgram key)'}; recaps: ${cfg.anthropicApiKey ? cfg.recapModel : 'deterministic only'}`);
+  console.log(`[web] speech: ${dg ? 'Deepgram (browser, short-lived tokens)' : 'browser fallback (no Deepgram key)'}; recaps: ${cfg.anthropicApiKey ? `${cfg.recapModel} (${cfg.recapEffort})` : 'deterministic only'}; acks: ${cfg.anthropicApiKey ? cfg.ackModel : 'built-in only'}`);
 });
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => void host.close().then(() => process.exit(0)));
