@@ -3,7 +3,7 @@
  * render-ready items. No I/O, no framework — node-testable.
  */
 
-import { matchOption } from '@voice-coder/middleware';
+import { matchOption, spokenCommand } from '@voice-coder/middleware';
 import type { AgentEvent, AgentQuestion, QuestionAnswer, TurnResult, TurnStatus } from '../gateway/types.ts';
 
 export type InputVia = 'voice' | 'text' | 'tap';
@@ -82,10 +82,9 @@ export function describeTool(name: string, args: unknown): string {
       return path ? `Writing ${path}` : 'Writing a file';
     case 'edit':
       return path ? `Editing ${path}` : 'Editing a file';
-    case 'bash': {
-      const cmd = str(a.command);
-      return cmd ? `Running ${cmd.length > 48 ? cmd.slice(0, 47) + '…' : cmd}` : 'Running a command';
-    }
+    case 'bash':
+      // Never the command itself, on screen or aloud: what it does, in a few plain words.
+      return spokenCommand(str(a.command) ?? '').replace(/\.$/, '');
     default:
       return `Using ${name}`;
   }

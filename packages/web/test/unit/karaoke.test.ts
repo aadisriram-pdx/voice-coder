@@ -97,5 +97,5 @@ test('running tool is the active line', () => {
     null,
   );
   const t = lines[anchorIndex(lines)]!;
-  assert.ok(t.kind === 'tool' && t.text === 'Running npm test' && t.result === 'running…');
+  assert.ok(t.kind === 'tool' && t.text === 'Running the tests' && t.result === 'running…');
 });
