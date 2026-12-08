@@ -50,7 +50,7 @@ test('voice: the real agent asks a question; the ask flow reads it; "pick" durin
   await say(page, 'the checkout tests are flaky');
   const view = page.getByTestId('voice-view');
   await expect(view).toHaveAttribute('data-phase', 'working');
-  await expect(page.locator('[data-testid=karaoke-line][data-kind=tool]').first()).toContainText('Reading README.md');
+  await expect(page.locator('[data-testid=karaoke-line][data-kind=tool]')).toHaveCount(0); // tool calls only in the text view
   await expect(view).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 });
   await page.evaluate(() => window.__vc!.speechOut.finish());
   await expect(page.getByTestId('wait-option')).toHaveCount(3);

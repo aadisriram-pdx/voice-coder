@@ -28,12 +28,12 @@ test('sentenceRanges splits on terminal punctuation and keeps a trailing fragmen
   assert.deepEqual(sentenceRanges([]), [[0, 0]]);
 });
 
-test('layout: you line, tool lines, spoken sentences (voice + question), code card; narration skipped', async () => {
+test('layout: you line, spoken sentences (voice + question), code card; tools and narration are not shown', async () => {
   const s = await transcript('the checkout tests are flaky');
   const lines = buildKaraoke(s.items, null);
   assert.deepEqual(
     lines.map((l) => l.kind),
-    ['you', 'tool', 'tool', ...sentences(lines).map(() => 'sentence' as const), 'code'],
+    ['you', ...sentences(lines).map(() => 'sentence' as const), 'code'],
   );
   const spoken = sentences(lines).map((l) => l.words.join(' ')).join(' ');
   assert.equal(spoken, playbackText(reply(s)), 'karaoke shows exactly what is spoken');
@@ -88,7 +88,7 @@ test('an answered question adds a "You" line with the chosen option', async () =
   assert.ok(last.kind === 'you' && last.text === 'One. Wait for the Stripe ready event.' && last.state === 'active');
 });
 
-test('running tool is the active line', () => {
+test('voice mode shows no tool calls: while a tool runs, the prompt stays the active line', () => {
   const lines = buildKaraoke(
     [
       { kind: 'user', id: 'u', text: 'go', via: 'voice' },
@@ -96,6 +96,7 @@ test('running tool is the active line', () => {
     ],
     null,
   );
+  assert.deepEqual(lines.map((l) => l.kind), ['you']);
   const t = lines[anchorIndex(lines)]!;
-  assert.ok(t.kind === 'tool' && t.text === 'Running the tests' && t.result === 'running…');
+  assert.ok(t.kind === 'you' && t.text === 'go' && t.state === 'active');
 });
