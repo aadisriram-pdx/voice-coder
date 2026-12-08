@@ -43,6 +43,8 @@ export interface SessionInfo {
   workspaceLabel: string;
   /** Server has DEEPGRAM_API_KEY: /api/stt and /api/tts work. */
   deepgram: boolean;
+  /** /api/recap is available (fast-model recap summaries). */
+  recap: boolean;
 }
 
 /** Close codes the server uses on the agent socket. */

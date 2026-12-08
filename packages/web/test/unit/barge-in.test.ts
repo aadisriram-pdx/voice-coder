@@ -25,7 +25,7 @@ async function speaking(opts: { prompt?: string; bargeIn?: boolean } = {}) {
   const gateway = new MockGateway({ stepMs: 0, toolMs: 0, connectMs: 0 });
   const speechIn = new FakeSpeechInput();
   const speechOut = new FakeSpeechOutput(400);
-  const c = new AppController({ gateway, speechIn, speechOut, initialMode: 'voice', ...(opts.bargeIn === false ? { bargeIn: false } : {}) });
+  const c = new AppController({ gateway, speechIn, speechOut, initialMode: 'voice', progressUpdates: false, ...(opts.bargeIn === false ? { bargeIn: false } : {}) });
   await c.start();
   c.submit(opts.prompt ?? 'run the tests', 'text');
   await waitFor(() => voicePhase(c.getState()) === 'speaking');

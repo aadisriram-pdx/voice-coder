@@ -1,0 +1,138 @@
+import assert from 'node:assert/strict';
+import { describe, it } from 'node:test';
+import { CONTINUING, gist, parseCommand, ProgressLoop, RecapBook, spokenNarration, spokenTool, type RecapRequest, type TurnRecord } from '../src/index.ts';
+
+const turn = (n: number, prompt: string, voice: string, status: TurnRecord['status'] = 'completed'): TurnRecord => ({ turnId: `turn-${n}`, prompt, voice, status });
+
+describe('parseCommand', () => {
+  it('matches whole-utterance commands only', () => {
+    for (const s of ['Claude recap', 'recap', 'Recap.', 'give me a recap', 'another recap', 'recap please', 'hey Claude recap']) assert.deepEqual(parseCommand(s), { kind: 'recap' }, s);
+    for (const s of ['done', 'Got it.', 'continue', "I'm done", 'okay done']) assert.deepEqual(parseCommand(s), { kind: 'done' }, s);
+    for (const s of ['rewind', 'Rewind to here', 'go back there']) assert.deepEqual(parseCommand(s), { kind: 'rewind' }, s);
+    for (const s of ['recap the auth changes', 'continue with the migration', 'done with tests, now deploy', '', 'rewind the git history']) assert.equal(parseCommand(s), null, s);
+  });
+});
+
+describe('spoken helpers', () => {
+  it('gist strips filler and keeps the first clause', () => {
+    assert.equal(gist('Can you please fix the flaky checkout tests? They time out.'), 'fix the flaky checkout tests');
+    assert.equal(gist('Hey Claude, add a login page, and then deploy it'), 'add a login page');
+    assert.equal(gist('[Answer to your question] "Which?" -> option 2: Retry the confirm click'), 'retry the confirm click');
+    assert.equal(gist('one two three four five six seven eight nine ten'), 'one two three four five six seven eight');
+  });
+
+  it('tool calls and narration in plain, path-free words', () => {
+    assert.equal(spokenTool('read', { path: 'src/app/session.ts' }), 'Reading session.ts.');
+    assert.equal(spokenTool('bash', { command: 'npm test -w @voice-coder/web' }), 'Running npm test -w.');
+    assert.equal(spokenTool('bash', { command: 'cat ./a/b > out.txt' }), 'Running a command.');
+    assert.equal(spokenNarration('Let me look at the session handling first.'), 'Let me look at the session handling first.');
+    assert.equal(spokenNarration('Checking `src/x.ts` now.'), null);
+  });
+});
+
+describe('ProgressLoop', () => {
+  it('announces at once, then the newest update after each 5 s of silence, else "continuing"', () => {
+    const p = new ProgressLoop();
+    assert.equal(p.onPrompt('Please fix the flaky checkout tests.', 0), 'Working on fix the flaky checkout tests now.');
+    assert.equal(p.tick(4999, true), null, 'not yet 5 s');
+    p.onEvent({ type: 'tool_start', name: 'read', args: { path: 'e2e/checkout.spec.ts' } });
+    p.onEvent({ type: 'tool_start', name: 'bash', args: { command: 'pnpm test checkout' } });
+    assert.equal(p.tick(5000, true), 'Running pnpm test checkout.', 'only the newest update');
+    assert.equal(p.tick(9000, true), null);
+    assert.equal(p.tick(10_000, true), CONTINUING, 'nothing new: continuing');
+  });
+
+  it('silence is measured from the last sound, and turn_end stops it', () => {
+    const p = new ProgressLoop({ intervalMs: 5000 });
+    p.onPrompt('build it', 0);
+    assert.equal(p.tick(4000, false), null, 'something audible resets the clock');
+    assert.equal(p.tick(8000, true), null);
+    assert.equal(p.tick(9000, true), CONTINUING);
+    p.onEvent({ type: 'steer_applied' });
+    assert.equal(p.tick(14_000, true), 'Got your correction. Adjusting now.');
+    p.onEvent({ type: 'turn_end' });
+    assert.equal(p.tick(30_000, true), null);
+    assert.equal(p.running, false);
+  });
+});
+
+describe('RecapBook', () => {
+  const four = () => [
+    turn(1, 'Can you add a login page?', 'I added the login page. It uses the session store.'),
+    turn(2, 'Run the tests', 'All fifty tests pass.'),
+    turn(3, 'Fix the flaky checkout test', 'I fixed the race in checkout. It passed twenty times.'),
+    turn(4, 'Open a pull request', 'Pull request 482 is open.'),
+  ];
+
+  it('deterministic window recap: last 3 turns, at most 4 sentences, instant', () => {
+    const b = new RecapBook();
+    assert.deepEqual(b.start(), { text: 'Nothing to recap yet.', source: 'deterministic' });
+    four().forEach((t) => b.record(t));
+    const r = b.start();
+    assert.equal(r.source, 'deterministic');
+    assert.equal(
+      r.text,
+      'Here are the last 3 turns. You asked me to run the tests, and all fifty tests pass. Then you asked me to fix the flaky checkout test, and I fixed the race in checkout. Last, you asked me to open a pull request, and pull request 482 is open.',
+    );
+    assert.ok(b.inRecap);
+  });
+
+  it('step goes one turn further back each time, up to the start; done leaves recap mode', () => {
+    const b = new RecapBook();
+    four().forEach((t) => b.record(t));
+    b.start();
+    const s1 = b.step();
+    assert.match(s1.text, /^Before that, you asked me to add a login page\. I added the login page\. It uses the session store\./);
+    assert.equal(b.focusTurn?.turnId, 'turn-1', 'the rewind target is the turn being recapped');
+    assert.match(b.step().text, /start of the session/);
+    b.end();
+    assert.equal(b.inRecap, false);
+    assert.equal(b.focusTurn, null);
+  });
+
+  it('with a summarizer: window prefetched on every turn, next step prefetched on recap; model text served once ready', async () => {
+    const asked: RecapRequest[] = [];
+    const b = new RecapBook({
+      summarizer: async (req) => {
+        asked.push(req);
+        return req.kind === 'window' ? `Model window of ${req.turns.map((t) => t.turnId).join(' ')}.` : `Model step ${req.stepsBack}.`;
+      },
+    });
+    four().forEach((t) => b.record(t));
+    await b.idle();
+    assert.equal(asked.filter((r) => r.kind === 'window').length, 4, 'one prefetch per recorded turn');
+    assert.deepEqual(b.start(), { text: 'Model window of turn-2 turn-3 turn-4.', source: 'model' });
+    await b.idle();
+    assert.ok(asked.some((r) => r.kind === 'turn' && r.stepsBack === 1), 'the next step was precomputed during start()');
+    assert.deepEqual(b.step(), { text: 'Model step 1.', source: 'model' });
+  });
+
+  it('a slow or failing summarizer never delays or breaks a recap', async () => {
+    let release!: () => void;
+    const slow = new RecapBook({ summarizer: () => new Promise((r) => (release = () => r('late'))) });
+    slow.record(turn(1, 'do x', 'Did x.'));
+    assert.equal(slow.start().source, 'deterministic');
+    release();
+    await slow.idle();
+    assert.deepEqual(slow.start(), { text: 'late', source: 'model' });
+
+    const failing = new RecapBook({ summarizer: () => Promise.reject(new Error('rate limited')) });
+    failing.record(turn(1, 'do x', 'Did x.'));
+    await failing.idle();
+    assert.equal(failing.start().source, 'deterministic');
+  });
+
+  it('keeps "I" and acronyms capitalised mid-sentence', () => {
+    const b = new RecapBook();
+    b.record(turn(1, 'check CI', 'CI is green.'));
+    b.record(turn(2, 'ship', 'Shipped it.'));
+    assert.match(b.start().text, /check CI, and CI is green\. .*ship, and shipped it\./);
+  });
+
+  it('describes stopped and failed turns plainly', () => {
+    const b = new RecapBook();
+    b.record(turn(1, 'deploy', '', 'aborted'));
+    b.record(turn(2, 'migrate', '', 'error'));
+    assert.match(b.start().text, /deploy, and you stopped it\. .*migrate, and it failed\./);
+  });
+});

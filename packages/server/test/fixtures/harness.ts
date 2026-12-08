@@ -10,8 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AgentSession } from '@voice-coder/coding-agent';
 import { WebSocketServer, type WebSocket } from 'ws';
-import { createAppServer, type AppServer } from '../../src/index.ts';
-import { fakeModel } from './fake-model.ts';
+import { createAppServer, createRecapSummarizer, type AppServer } from '../../src/index.ts';
+import { fakeModel, fakeRecapModel } from './fake-model.ts';
 
 export const ACCESS = 'test-access-code-0123456789';
 export const DG_KEY = 'fake-deepgram-key';
@@ -85,7 +85,7 @@ export interface Harness {
   close(): Promise<void>;
 }
 
-export async function startApp(opts: { deepgram?: boolean; modelDelayMs?: number; port?: number; webDist?: string } = {}): Promise<Harness> {
+export async function startApp(opts: { deepgram?: boolean; modelDelayMs?: number; port?: number; webDist?: string; recap?: boolean } = {}): Promise<Harness> {
   const root = mkdtempSync(join(tmpdir(), 'vc-server-'));
   const workspace = join(root, 'workspace');
   const webDist = join(root, 'dist');
@@ -102,6 +102,7 @@ export async function startApp(opts: { deepgram?: boolean; modelDelayMs?: number
     session,
     workspaceLabel: 'demo-workspace',
     webDist: opts.webDist ?? webDist,
+    recap: opts.recap === false ? null : createRecapSummarizer(fakeRecapModel()),
     deepgram: deepgram ? { apiKey: DG_KEY, httpBase: deepgram.httpBase, wsBase: deepgram.wsBase } : { apiKey: null },
   });
   await new Promise<void>((r) => app.server.listen(opts.port ?? 0, '127.0.0.1', r));

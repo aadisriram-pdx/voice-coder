@@ -134,6 +134,13 @@ function Item({ item, speaking, open, controller }: { item: TranscriptItem; spea
       );
     case 'narration':
       return <p className="narration">{item.text}</p>;
+    case 'note':
+      return (
+        <div className="card elev-sm note-card" data-testid="note">
+          <div className="card-kicker">{item.label}</div>
+          <div className="note-text">{item.text}</div>
+        </div>
+      );
     case 'tool':
       return <ToolRow item={item} />;
     case 'reply':

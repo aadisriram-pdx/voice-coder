@@ -6,6 +6,7 @@
 import { mkdirSync } from 'node:fs';
 import { AgentSession, createAnthropicClient } from '@voice-coder/coding-agent';
 import { ConfigError, loadConfig } from './config.ts';
+import { createRecapSummarizer } from './recap.ts';
 import { createAppServer } from './server.ts';
 
 let config;
@@ -27,13 +28,14 @@ const app = createAppServer({
   workspaceLabel: config.workspaceLabel,
   webDist: config.webDist,
   deepgram: { apiKey: config.deepgramApiKey },
+  recap: createRecapSummarizer(createAnthropicClient({ apiKey: config.anthropicApiKey, model: config.recapModel, effort: config.recapEffort })),
 });
 
 app.server.listen(Number(process.env.PORT) || config.port, '0.0.0.0', () => {
   const addr = app.server.address();
   const port = typeof addr === 'object' && addr ? addr.port : config.port;
   console.log(`Voice Coder on http://localhost:${port}  (workspace: ${config.workspaceDir})`);
-  console.log(`Agent: ${config.agentModel}, effort ${config.agentEffort}`);
+  console.log(`Agent: ${config.agentModel}, effort ${config.agentEffort}. Recaps: ${config.recapModel}`);
   console.log(config.deepgramApiKey ? 'Speech: Deepgram' : 'Speech: browser fallback (no DEEPGRAM_API_KEY / DEEPGRAM_KEY in env or ~/.claude/settings.json)');
 });
 

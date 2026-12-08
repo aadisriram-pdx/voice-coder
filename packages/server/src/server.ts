@@ -3,6 +3,7 @@
  *   GET  /healthz        liveness (no auth) — Railway health check
  *   GET  /api/session    auth probe: SessionInfo with a valid token, 401 otherwise
  *   POST /api/tts        Deepgram TTS proxy (auth)
+ *   POST /api/recap      recap summary by the fast model (auth; middleware prefetch)
  *   WS   /api/agent      agent gateway (auth via subprotocol; see protocol.ts)
  *   WS   /api/stt        Deepgram live STT relay (auth via subprotocol)
  *   GET  *               the built web app, SPA fallback to index.html
@@ -19,6 +20,7 @@ import type { Duplex } from 'node:stream';
 import { WebSocketServer, type WebSocket } from 'ws';
 import { AgentHub, type SessionPort } from './agent-hub.ts';
 import { handleTts, json, relayStt, type DeepgramOptions } from './deepgram.ts';
+import { handleRecap, type RecapSummarizerFn } from './recap.ts';
 import { CLOSE_UNAUTHORIZED, PROTOCOL, TOKEN_PROTOCOL_PREFIX, type SessionInfo } from './protocol.ts';
 
 export interface AppServerOptions {
@@ -28,6 +30,8 @@ export interface AppServerOptions {
   webDist: string;
   /** null disables /api/tts and /api/stt (503). */
   deepgram: Omit<DeepgramOptions, 'apiKey'> & { apiKey: string | null };
+  /** null disables /api/recap (503); clients then use deterministic recaps only. */
+  recap?: RecapSummarizerFn | null;
 }
 
 export interface AppServer {
@@ -89,12 +93,17 @@ export function createAppServer(opts: AppServerOptions): AppServer {
     if (path.startsWith('/api/')) {
       if (!authed(req)) return json(res, 401, { error: 'Access code required.' });
       if (path === '/api/session' && req.method === 'GET') {
-        const info: SessionInfo = { workspaceLabel: opts.workspaceLabel, deepgram: !!opts.deepgram.apiKey };
+        const info: SessionInfo = { workspaceLabel: opts.workspaceLabel, deepgram: !!opts.deepgram.apiKey, recap: !!opts.recap };
         return json(res, 200, info);
       }
       if (path === '/api/tts' && req.method === 'POST') {
         if (!opts.deepgram.apiKey) return json(res, 503, { error: 'DEEPGRAM_API_KEY is not set on the server.' });
         void handleTts(req, res, { ...opts.deepgram, apiKey: opts.deepgram.apiKey });
+        return;
+      }
+      if (path === '/api/recap' && req.method === 'POST') {
+        if (!opts.recap) return json(res, 503, { error: 'Recap summaries are not configured.' });
+        void handleRecap(req, res, opts.recap);
         return;
       }
       return json(res, 404, { error: 'Not found.' });

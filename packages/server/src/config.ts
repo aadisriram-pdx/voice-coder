@@ -21,6 +21,10 @@ export interface ServerConfig {
   agentModel: string;
   /** Reasoning effort (AGENT_EFFORT; the app defaults to high — the library's low default is for tests/REPL). */
   agentEffort: AnthropicEffort;
+  /** Fast model for recap summaries (RECAP_MODEL; default Haiku). */
+  recapModel: string;
+  /** RECAP_EFFORT, or null to omit effort for the recap model (default). */
+  recapEffort: AnthropicEffort | null;
   /** Speech endpoints answer 503 without it. Env, then ~/.claude/settings.json. */
   deepgramApiKey: string | null;
   /** Directory the coding agent works in. */
@@ -43,6 +47,7 @@ export const DEFAULT_WEB_DIST = resolve(HERE, '../../web/dist');
 export const DEFAULT_WORKSPACE = resolve(HERE, '../../../workspace');
 export const MIN_TOKEN_LENGTH = 16;
 export const DEFAULT_APP_EFFORT: AnthropicEffort = 'high';
+export const DEFAULT_RECAP_MODEL = 'claude-haiku-5-5';
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { settingsPath?: string } = {}): ServerConfig {
   const problems: string[] = [];
@@ -54,6 +59,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { setting
   if (!key) problems.push('ANT_API_KEY (or ANTHROPIC_API_KEY) must be set.');
   const effort = env.AGENT_EFFORT?.trim() || DEFAULT_APP_EFFORT;
   if (!isAnthropicEffort(effort)) problems.push(`AGENT_EFFORT must be one of low, medium, high, xhigh, max (got "${effort}").`);
+  const recapEffort = env.RECAP_EFFORT?.trim() || null;
+  if (recapEffort && !isAnthropicEffort(recapEffort)) problems.push(`RECAP_EFFORT must be one of low, medium, high, xhigh, max (got "${recapEffort}").`);
 
   if (problems.length) throw new ConfigError(problems);
 
@@ -64,6 +71,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { setting
     anthropicApiKey: key!.key,
     agentModel: env.AGENT_MODEL?.trim() || DEFAULT_ANTHROPIC_MODEL,
     agentEffort: effort as AnthropicEffort,
+    recapModel: env.RECAP_MODEL?.trim() || DEFAULT_RECAP_MODEL,
+    recapEffort: recapEffort as AnthropicEffort | null,
     deepgramApiKey: resolveDeepgramKey({ env, ...(opts.settingsPath ? { settingsPath: opts.settingsPath } : {}) })?.key ?? null,
     workspaceDir,
     workspaceLabel: env.WORKSPACE_LABEL?.trim() || basename(workspaceDir),

@@ -1,0 +1,21 @@
+{
+  "name": "@voice-coder/middleware",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic voice middleware: built-in commands (recap, done, rewind), recap book with precomputed steps, and the progress loop that keeps the user informed while the agent works. Pure: no I/O, no timers, no model calls.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/**/*.test.ts\""
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  }
+}

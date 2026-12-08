@@ -83,7 +83,8 @@ export async function transcribe(
   const res = await ctx.fetch(`${ctx.baseUrl}/v1/listen?${qs}`, {
     method: 'POST',
     headers: { authorization: authHeader(ctx.auth), 'content-type': opts.contentType },
-    body: audio,
+    // Cast: DOM and Node lib typings disagree on Uint8Array's buffer type.
+    body: audio as unknown as RequestInit['body'],
     ...(opts.signal ? { signal: opts.signal } : {}),
   });
   if (!res.ok) throw await failure(res);

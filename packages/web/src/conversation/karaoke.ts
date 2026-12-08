@@ -109,6 +109,9 @@ export function buildKaraoke(items: readonly TranscriptItem[], playback: Playbac
         break;
       case 'narration':
         break;
+      case 'note':
+        lines.push({ kind: 'you', id: it.id, label: it.label, text: it.text, state: 'past' });
+        break;
       case 'reply': {
         const words = splitWords(playbackText(it));
         const isPlaying = playback?.replyId === it.id && !playback.finished;

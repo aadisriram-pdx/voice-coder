@@ -50,7 +50,7 @@ describe('http', () => {
     assert.equal((await fetch(`${h.origin}/api/session`)).status, 401);
     assert.equal((await fetch(`${h.origin}/api/session`, { headers: { Authorization: 'Bearer wrong-code-wrong-code' } })).status, 401);
     const ok = await fetch(`${h.origin}/api/session`, { headers: auth });
-    assert.deepEqual(await ok.json(), { workspaceLabel: 'demo-workspace', deepgram: false });
+    assert.deepEqual(await ok.json(), { workspaceLabel: 'demo-workspace', deepgram: false, recap: true });
   });
 
   it('serves the web app with SPA fallback, caches hashed assets, blocks traversal', async () => {
@@ -67,6 +67,23 @@ describe('http', () => {
       assert.ok([403, 404].includes(res.status) || /Voice Coder/.test(res.body), `${raw} -> ${res.status}`);
     }
     assert.equal(index.headers.get('x-frame-options'), 'DENY');
+  });
+
+  it('recap: the fast model writes a speakable summary; bad requests are 400; auth required', async () => {
+    const post = (body: unknown, headers: Record<string, string> = auth) =>
+      fetch(`${h.origin}/api/recap`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const turns = [
+      { turnId: 'turn-1', prompt: 'add a login page', voice: 'Done.', status: 'completed' },
+      { turnId: 'turn-2', prompt: 'run the tests', voice: 'All pass.', status: 'completed' },
+    ];
+    const w = await post({ kind: 'window', turns });
+    assert.equal(w.status, 200);
+    assert.deepEqual(await w.json(), { text: 'Recap: Turn 1 was add a login page. Turn 2 was run the tests.' }, 'markdown stripped');
+    const t = await post({ kind: 'turn', turn: turns[0], stepsBack: 1 });
+    assert.deepEqual(await t.json(), { text: 'Before that, you asked for add a login page. Say recap to go further back, or done.' });
+    assert.equal((await post({ kind: 'window', turns: [] })).status, 400);
+    assert.equal((await post({ kind: 'nope' })).status, 400);
+    assert.equal((await post({ kind: 'window', turns }, {})).status, 401);
   });
 
   it('speech endpoints answer 503 without a Deepgram key', async () => {
@@ -181,7 +198,7 @@ describe('deepgram proxy', () => {
   after(() => h.close());
 
   it('session reports deepgram; TTS streams audio using the server key', async () => {
-    assert.deepEqual(await (await fetch(`${h.origin}/api/session`, { headers: auth })).json(), { workspaceLabel: 'demo-workspace', deepgram: true });
+    assert.deepEqual(await (await fetch(`${h.origin}/api/session`, { headers: auth })).json(), { workspaceLabel: 'demo-workspace', deepgram: true, recap: true });
     const r = await fetch(`${h.origin}/api/tts`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ text: 'Hello there.' }) });
     assert.equal(r.status, 200);
     assert.equal(r.headers.get('content-type'), 'audio/mpeg');

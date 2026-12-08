@@ -11,6 +11,7 @@ const ORB: Record<VoicePhase, { icon: string; caption: string }> = {
   waiting: { icon: 'ph-microphone', caption: 'Tap to answer' },
   listening: { icon: 'ph-microphone', caption: 'Listening… tap to send' },
   speaking: { icon: 'ph-pause', caption: 'Tap to pause' },
+  announcing: { icon: 'ph-microphone', caption: 'Tap to talk' },
   paused: { icon: 'ph-play', caption: 'Tap to resume' },
   working: { icon: 'ph-microphone', caption: 'Tap to steer' },
 };
@@ -43,12 +44,23 @@ export function VoiceView({ state, controller, lyricSize = 30 }: { state: AppSta
         <Wave phase={phase} />
         <span data-testid="status">{phase === 'listening' && state.partial ? `“${state.partial}”` : STATUS_LABEL[phase]}</span>
         <span className="grow" />
+        {state.recapMode && (
+          <span className="tag tag-accent" data-testid="recap-mode">
+            Recap
+          </span>
+        )}
         <button className="tag tag-outline speed" data-testid="speed" onClick={() => controller.cycleSpeed()} aria-label="Playback speed">
           {state.speed}×
         </button>
       </div>
 
       <Karaoke lines={lines} fontSize={fontSize} anchor={compact ? 0.19 : 0.3} />
+
+      {state.announcement && (
+        <p className="voice-announcement" data-testid="announcement" aria-live="polite">
+          {state.announcement}
+        </p>
+      )}
 
       {state.notice && (
         <p className="voice-notice" role="status" data-testid="notice">

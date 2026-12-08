@@ -15,8 +15,8 @@ export const isAnthropicEffort = (v: unknown): v is AnthropicEffort =>
 export interface AnthropicClientOptions {
   apiKey: string;
   model?: string;
-  /** Sent as output_config.effort. Defaults to DEFAULT_ANTHROPIC_EFFORT. */
-  effort?: AnthropicEffort;
+  /** Sent as output_config.effort. Defaults to DEFAULT_ANTHROPIC_EFFORT; null omits it (models without effort support). */
+  effort?: AnthropicEffort | null;
   baseUrl?: string;
   maxTokens?: number;
   /** Injected for tests. */
@@ -40,8 +40,8 @@ const STOP_REASONS = new Set<StopReason>(['end_turn', 'tool_use', 'max_tokens', 
 export function createAnthropicClient(options: AnthropicClientOptions): ModelClient {
   if (!options.apiKey) throw new Error('createAnthropicClient: apiKey is required');
   const model = options.model ?? DEFAULT_ANTHROPIC_MODEL;
-  const effort = options.effort ?? DEFAULT_ANTHROPIC_EFFORT;
-  if (!isAnthropicEffort(effort)) throw new Error(`createAnthropicClient: invalid effort "${String(effort)}"`);
+  const effort = options.effort === null ? null : (options.effort ?? DEFAULT_ANTHROPIC_EFFORT);
+  if (effort !== null && !isAnthropicEffort(effort)) throw new Error(`createAnthropicClient: invalid effort "${String(effort)}"`);
   const baseUrl = (options.baseUrl ?? 'https://api.anthropic.com').replace(/\/+$/, '');
   const defaultMaxTokens = options.maxTokens ?? 8192;
   const doFetch = options.fetch ?? fetch;
@@ -54,8 +54,8 @@ export function createAnthropicClient(options: AnthropicClientOptions): ModelCli
         // Cache the (static) system prompt + tool block across loop iterations.
         system: [{ type: 'text', text: request.system, cache_control: { type: 'ephemeral' } }],
         messages: request.messages,
-        output_config: { effort },
       };
+      if (effort) body.output_config = { effort };
       if (request.tools.length > 0) body.tools = request.tools;
 
       const res = await doFetch(`${baseUrl}/v1/messages`, {

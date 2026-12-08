@@ -11,9 +11,11 @@
  *   ?mode=text     start in text mode
  *   ?peek=sheet    peek style: pulldown (default) | sheet | split (remembered)
  *   ?bargein=0     don't keep the mic open while replies play (e.g. heavy speaker echo)
+ *   ?progress=0    no spoken "Working on…" / progress updates
  */
 
 import type { SessionInfo } from '@voice-coder/server-protocol';
+import type { RecapSummarizer } from '@voice-coder/middleware';
 import { AppController, PEEK_STYLES, type Mode, type PeekStyle } from './controller.ts';
 import { MockGateway } from '../gateway/mock-gateway.ts';
 import { WebSocketGateway } from '../gateway/ws-gateway.ts';
@@ -83,13 +85,29 @@ export function composeApp(search: string, env: ComposeEnv): AppController {
   }
 
   const initialMode: Mode = params.get('mode') === 'text' ? 'text' : 'voice';
+  const code = env.accessCode;
+  const recapSummarizer: RecapSummarizer | null =
+    env.session?.recap && code
+      ? async (req) => {
+          const r = await fetch(`${env.origin}/api/recap`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${code}` },
+            body: JSON.stringify(req),
+          });
+          if (!r.ok) throw new Error(`recap ${r.status}`);
+          return ((await r.json()) as { text: string }).text;
+        }
+      : null;
+
   const controller = new AppController({
+    recapSummarizer,
     gateway,
     speechIn,
     speechOut,
     initialMode,
     peekStyle: peekStyle(params.get('peek')),
     bargeIn: params.get('bargein') !== '0',
+    progressUpdates: params.get('progress') !== '0',
   });
   controller.subscribe(() => remember(PEEK_KEY, controller.getState().peekStyle));
   if (fakes) window.__vc = { controller, speechIn: fakes.in, speechOut: fakes.out };
