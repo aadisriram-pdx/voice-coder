@@ -48,14 +48,6 @@ function Line({ line, fontSize, highlight }: { line: KaraokeLine; fontSize: numb
           </div>
         </div>
       );
-    case 'tool':
-      return (
-        <div className="lyric-line tool" {...common}>
-          <Icon name={line.icon} className="accent" />
-          <span className="lyric-tool-text">{line.text}</span>
-          <span className="lyric-tool-result">{line.result}</span>
-        </div>
-      );
     case 'sentence':
       return (
         <div className="lyric-line" {...common}>

@@ -38,7 +38,8 @@ test('voice loop: talk, agent works, karaoke follows the spoken words', async ({
   await page.getByTestId('orb').click();
 
   await expect(phase(page)).toHaveAttribute('data-phase', 'working');
-  await expect(page.locator('[data-testid=karaoke-line][data-kind=tool][data-state=active]')).toContainText('Running the tests');
+  await expect(page.locator('[data-testid=karaoke-line][data-kind=you][data-state=active]')).toContainText('run the tests');
+  await expect(page.locator('[data-testid=karaoke-line][data-kind=tool]')).toHaveCount(0); // tools only in the text view
   await expect(phase(page)).toHaveAttribute('data-phase', 'speaking');
   expect(await spoken(page)).toEqual([expect.stringContaining('fifty one tests pass')]);
 

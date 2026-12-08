@@ -85,8 +85,6 @@ button { font: inherit; color: inherit; }
 .lyric-line[data-state=past] { opacity: .3; filter: blur(.6px); }
 .lyric-line[data-state=future] { opacity: .18; filter: blur(1.4px); }
 .lyric-line.you[data-state=past] { opacity: .4; filter: none; }
-.lyric-line.tool[data-state=active] { opacity: .95; }
-.lyric-line.tool[data-state=past] { opacity: .35; filter: none; }
 .lyric-line.code[data-state=future] { opacity: .38; filter: none; }
 .lyric-line.code[data-state=past] { opacity: .3; filter: none; }
 .lyric-label { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--color-accent); margin-bottom: 5px; }
@@ -95,10 +93,6 @@ button { font: inherit; color: inherit; }
 .lyric-words .unlit { opacity: .28; }
 .you-words { color: var(--color-accent-300); }
 .lyric-hint { margin-top: 10px; font-size: 14px; color: var(--color-neutral-500); }
-.lyric-line.tool { display: flex; align-items: center; gap: 8px; font: 12.5px/1.3 ui-monospace, Menlo, monospace; color: var(--color-neutral-400); }
-.lyric-line.tool i { font-size: 15px; }
-.lyric-tool-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lyric-tool-result { color: var(--color-neutral-300); }
 
 .code-card { border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-sm); overflow: hidden; }
 .code-card-head { display: flex; align-items: center; gap: 6px; padding: 8px 12px 4px; font: 11.5px/1.3 ui-monospace, Menlo, monospace; color: var(--color-neutral-400); }

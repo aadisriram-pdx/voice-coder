@@ -8,14 +8,14 @@
  * - Within the active sentence, words not yet spoken are dimmed.
  * - Code from the text reply appears as a card after the sentences. It is
  *   never read aloud, so while the reply plays it reads "On screen · not read aloud".
- * - User prompts, corrections and answers are "You" lines; tools are one-liners.
- * - Narration between tool calls is skipped (it may contain code).
+ * - User prompts, corrections and answers are "You" lines.
+ * - Tool calls and narration are not shown: voice mode is for listening. They
+ *   stay in the text view (and Peek), which renders the transcript itself.
  */
 
 import {
   codeBlocks,
   describeAnswer,
-  describeTool,
   playbackText,
   type CodeBlock,
   type TranscriptItem,
@@ -35,7 +35,6 @@ export type LineState = 'past' | 'active' | 'future';
 
 export type KaraokeLine =
   | { kind: 'you'; id: string; label: string; text: string; state: LineState }
-  | { kind: 'tool'; id: string; icon: string; text: string; result: string; state: LineState }
   | {
       kind: 'sentence';
       id: string;
@@ -98,15 +97,6 @@ export function buildKaraoke(items: readonly TranscriptItem[], playback: Playbac
         lines.push({ kind: 'you', id: it.id, label: 'Correction', text: it.text, state: 'past' });
         break;
       case 'tool':
-        lines.push({
-          kind: 'tool',
-          id: it.id,
-          icon: toolIcon(it.name),
-          text: it.status === 'skipped' ? `Skipped ${it.name}` : describeTool(it.name, it.args),
-          result: toolResult(it),
-          state: it.status === 'running' ? 'active' : 'past',
-        });
-        break;
       case 'narration':
         break;
       case 'note':
