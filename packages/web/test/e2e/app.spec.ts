@@ -1,10 +1,10 @@
 /**
- * Browser e2e: real UI + MockGateway (fast) + fake speech exposed on window.__vc.
- * Speech is the only thing faked — every click goes through the real components.
+ * Browser e2e of the UI: real components + MockGateway (fast, in-browser) +
+ * fake speech on window.__vc. The real server path is real-server.spec.ts.
  */
 import { expect, test, type Page } from '@playwright/test';
 
-const APP = '/?speech=fake&fast=1';
+const APP = '/?gateway=mock&speech=fake&fast=1';
 
 async function say(page: Page, text: string) {
   await page.getByTestId('orb').click(); // tap = start listening
@@ -16,18 +16,16 @@ const spoken = (page: Page) => page.evaluate(() => window.__vc!.speechOut.spoken
 const finishSpeech = (page: Page) => page.evaluate(() => window.__vc!.speechOut.finish());
 const phase = (page: Page) => page.getByTestId('voice-view');
 
-test('renders inside a 390x844 phone screen next to the stage copy', async ({ page }) => {
+test('a phone-sized screen on desktop, full viewport on a phone', async ({ page }) => {
   await page.goto(APP);
   const screen = (await page.getByTestId('phone-screen').boundingBox())!;
   expect(screen).toMatchObject({ width: 390, height: 844 });
-  const app = (await page.getByTestId('app').boundingBox())!;
-  expect(app.x).toBeGreaterThanOrEqual(screen.x);
-  expect(app.x + app.width).toBeLessThanOrEqual(screen.x + screen.width);
-  expect(app.y + app.height).toBeLessThanOrEqual(screen.y + screen.height);
   await expect(page.getByTestId('connection')).toHaveText('Connected');
-  // Nocturne tokens are applied (dark ground).
   const bg = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--color-bg').trim());
   expect(bg).toBe('#161826');
+  await page.setViewportSize({ width: 393, height: 852 });
+  expect(await page.getByTestId('phone-screen').boundingBox()).toMatchObject({ x: 0, y: 0, width: 393, height: 852 });
+  await expect(page.getByTestId('orb')).toBeInViewport();
 });
 
 test('voice loop: talk, agent works, karaoke follows the spoken words', async ({ page }) => {
@@ -127,11 +125,15 @@ for (const style of ['pulldown', 'sheet', 'split'] as const) {
   });
 }
 
-test('stage picker switches the peek style and opens it', async ({ page }) => {
+test('peek style is a setting in the peek header, remembered across reloads', async ({ page }) => {
   await page.goto(APP);
+  await page.getByTestId('peek-toggle').click();
+  await expect(page.getByTestId('app')).toHaveAttribute('data-peek', 'pulldown');
   await page.getByTestId('peek-style-sheet').click();
   await expect(page.getByTestId('app')).toHaveAttribute('data-peek', 'sheet');
-  await expect(page.getByTestId('peek-style-sheet')).toHaveAttribute('aria-pressed', 'true');
+  await page.reload();
+  await page.getByTestId('peek-toggle').click();
+  await expect(page.getByTestId('app')).toHaveAttribute('data-peek', 'sheet');
 });
 
 test('steer by voice while working; stop by voice and by button', async ({ page }) => {
@@ -203,4 +205,18 @@ test('empty utterance shows a prompt to retry', async ({ page }) => {
   await page.getByTestId('orb').click();
   await page.getByTestId('orb').click();
   await expect(page.getByTestId('notice')).toHaveText("Didn't catch that.");
+});
+
+test('barge-in: talking over a reply pauses it and sends the new request, hands-free', async ({ page }) => {
+  await page.goto(APP);
+  await say(page, 'run the tests');
+  await expect(phase(page)).toHaveAttribute('data-phase', 'speaking');
+  // No tap: the mic is already armed while the agent speaks.
+  await page.evaluate(() => window.__vc!.speechIn.say('actually fix the bash env leak'));
+  await expect(phase(page)).toHaveAttribute('data-phase', 'listening');
+  expect(await page.evaluate(() => window.__vc!.speechOut.paused)).toBe(true);
+  await page.evaluate(() => window.__vc!.speechIn.stop()); // endpointing
+  await expect(phase(page)).toHaveAttribute('data-phase', 'working');
+  await page.getByTestId('peek-toggle').click();
+  await expect(page.getByTestId('msg-user').last()).toContainText('actually fix the bash env leak');
 });
