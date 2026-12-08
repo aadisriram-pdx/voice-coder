@@ -23,7 +23,7 @@
  *   if prefetched, else built from the turns' voice replies); each further
  *   "recap" goes one turn back (next step precomputed); "done" returns.
  *   Prompts to the agent -> a short "starting on it" sentence at once (model-
- *   written via ackWriter within 1.2 s, else built in), then the
+ *   written via ackWriter within 2 s, else built in), then the
  *   latest update after every 5 s of silence until the reply arrives.
  *   Middleware speech is an "announcement": spoken, interruptible, not karaoke.
  *   "rewind" in recap mode (or the Rewind button): files and the agent's
@@ -191,7 +191,7 @@ export interface AppControllerDeps {
 }
 
 /** How long a prompt's acknowledgement waits for the model's sentence before the built-in one. */
-export const ACK_WAIT_MS = 1200;
+export const ACK_WAIT_MS = 2000; // Haiku measured ~1.3 s from the browser on Railway
 
 /** How long a recap waits for a summary that is being written before using the built-in one. */
 export const RECAP_WAIT_MS = 6000;
@@ -569,10 +569,10 @@ export class AppController {
     });
   }
 
-  /** Middleware speech in voice mode, a notice in text mode. */
+  /** Middleware speech in voice mode (shown as the announcement line), a notice in text mode. */
   #say(text: string) {
-    this.#set({ notice: text });
-    void this.#announce(text);
+    if (this.#state.mode === 'voice' && this.#out.supported) void this.#announce(text);
+    else this.#set({ notice: text });
   }
 
   #onRewound(turnId: string | null) {

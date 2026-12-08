@@ -43,8 +43,15 @@ const VERBS = /^(?:add|build|change|check|clean|create|debug|delete|deploy|desig
  */
 export function ackFallback(prompt: string): string {
   let t = prompt.trim().replace(FILLER, '').replace(WANT, '');
+  const full = gist(t, 40);
   t = gist(t, 9);
   if (!t || t === 'that') return 'On it.';
+  // Cut short mid-clause ("a tracker that lets you follow"): end before the clause instead.
+  if (full.split(' ').length > t.split(' ').length) {
+    const words = t.split(' ');
+    const at = words.findIndex((w, i) => i >= 3 && /^(?:that|which|where|who|so|to|with|for|and)$/i.test(w));
+    if (at > 0) t = words.slice(0, at).join(' ');
+  }
   t = t.replace(/\bme\b/gi, 'you').replace(/\bmy\b/gi, 'your').replace(/\bI\b/g, 'you').replace(/\bmine\b/gi, 'yours');
   t = t.replace(/(?:\s+(?:of|to|for|the|a|an|and|or|with|in|on|at|that|which|from|by))+$/i, '');
   const [first = '', ...rest] = t.split(' ');

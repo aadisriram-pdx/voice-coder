@@ -45,6 +45,7 @@ export interface RecapResult {
 }
 
 export const WINDOW = 3;
+export const STEP_HINT = 'Say recap to go further back, rewind to go back to here, or done.';
 
 export class RecapBook {
   readonly #turns: TurnRecord[] = [];
@@ -171,7 +172,10 @@ export class RecapBook {
   #resolve(req: RecapRequest | null): RecapResult {
     if (!req) return { text: 'Nothing to recap yet.', source: 'deterministic' };
     const cached = this.#cache.get(key(req));
-    return cached ? { text: cached, source: 'model' } : { text: deterministicRecap(req), source: 'deterministic' };
+    if (!cached) return { text: deterministicRecap(req), source: 'deterministic' };
+    // The way out is always said, whatever the model wrote (its text can be trimmed for length).
+    const text = req.kind === 'turn' && !/\brewind\b/i.test(cached) ? `${cached} ${STEP_HINT}` : cached;
+    return { text, source: 'model' };
   }
 
   async #await(req: RecapRequest | null, waitMs: number) {
@@ -218,7 +222,7 @@ export function deterministicRecap(req: RecapRequest): string {
   }
   const t = req.turn;
   const body = sentences(t.voice).slice(0, 2).join(' ') || outcome(t);
-  return `Before that, you asked me to ${gist(t.prompt)}. ${body} Say recap to go further back, rewind to go back to here, or done.`;
+  return `Before that, you asked me to ${gist(t.prompt)}. ${body} ${STEP_HINT}`;
 }
 
 function outcome(t: TurnRecord): string {

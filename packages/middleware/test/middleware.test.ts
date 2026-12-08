@@ -17,9 +17,10 @@ describe('spoken helpers', () => {
   it('ackFallback: a short "starting on it" sentence in our words, not the user\'s phrasing', () => {
     const said: Record<string, string> = {
       'I want to build a weather app': 'On it — building a weather app.',
-      'build an app that gives me the names of the tennis players': 'On it — building an app that gives you the names.',
+      'build an app that gives me the names of the tennis players': 'On it — building an app.',
       "Hey Claude, I'd like you to add dark mode to my settings page": 'On it — adding dark mode to your settings page.',
       'can you run the tests': 'On it — running the tests.',
+      'I want to build a tennis tournament tracker that lets me follow players and see when their matches are': 'On it — building a tennis tournament tracker.',
       'the checkout tests are flaky': 'On it — taking a look now.',
       'um': 'On it — taking a look now.',
     };
@@ -160,7 +161,7 @@ describe('RecapBook', () => {
     assert.deepEqual(b.start(), { text: 'Model window of turn-2 turn-3 turn-4.', source: 'model' });
     await b.idle();
     assert.ok(asked.some((r) => r.kind === 'turn' && r.stepsBack === 1), 'the next step was precomputed during start()');
-    assert.deepEqual(b.step(), { text: 'Model step 1.', source: 'model' });
+    assert.deepEqual(b.step(), { text: 'Model step 1. Say recap to go further back, rewind to go back to here, or done.', source: 'model' }, 'the way out is always said');
   });
 
   it('a slow or failing summarizer never delays or breaks a recap', async () => {
