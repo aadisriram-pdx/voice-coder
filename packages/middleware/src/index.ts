@@ -3,3 +3,4 @@ export { RecapBook, deterministicRecap, WINDOW, type RecapRequest, type RecapRes
 export { ProgressLoop, CONTINUING, DEFAULT_INTERVAL_MS, type AgentEventLike } from './progress.ts';
 export { gist, spokenCommand, spokenNarration, spokenTool, sentences, firstSentence } from './spoken.ts';
 export { AskFlow, matchOption, isAskControl, DEFAULT_GAP_MS, type AskAnswer, type AskCue, type AskOption, type AskPhase, type AskQuestion, type AskSnapshot } from './ask.ts';
+export { parseShelfCommand, shelve, spokenShelf, SHELF_MAX_ITEMS, SHELF_READ_MAX, type ShelfCommand, type ShelfItem } from './shelf.ts';

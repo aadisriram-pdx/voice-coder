@@ -43,6 +43,11 @@
  *   with the echo guard). Each utterance end reopens the mic. Orb tap
  *   mid-sentence sends now. micMode 'ptt' keeps the old tap-per-utterance mic.
  *
+ * Shelf (@voice-coder/middleware): "<thought>, shelve this" saves the thought on
+ *   this device and says "Shelved." — never sent to the agent, never in the
+ *   transcript, works mid-turn. Said over a reply, the reply resumes and
+ *   "Shelved." follows it. "read my shelf" / "clear my shelf".
+ *
  * Peek shows the transcript over voice mode without touching playback.
  * Text mode never speaks (recaps appear as notes).
  */
@@ -69,9 +74,20 @@ import {
   parseCommand,
   ProgressLoop,
   RecapBook,
+  parseShelfCommand,
+  shelve,
+  spokenShelf,
   type AskSnapshot,
   type RecapSummarizer,
+  type ShelfCommand,
+  type ShelfItem,
 } from '@voice-coder/middleware';
+
+/** Where the shelf lives (browser: localStorage). Must never throw. */
+export interface ShelfStore {
+  load(): ShelfItem[];
+  save(items: ShelfItem[]): void;
+}
 
 export type Mode = 'voice' | 'text';
 /** armed = open during playback, waiting for the user to barge in. */
@@ -115,6 +131,8 @@ export interface AppState {
   micMode: MicMode;
   /** Open-mic conversation running: the mic stays on until the user ends it. */
   openMic: boolean;
+  /** This device's shelf, oldest first. */
+  shelf: ShelfItem[];
 }
 
 export type VoicePhase = 'offline' | 'listening' | 'announcing' | 'paused' | 'speaking' | 'working' | 'waiting' | 'idle';
@@ -159,6 +177,8 @@ export interface AppControllerDeps {
   askGapMs?: number;
   /** 'open': mic stays on for the conversation; 'ptt': one utterance per tap (default). */
   micMode?: MicMode;
+  /** Persists the shelf on this device (default: memory only). */
+  shelfStore?: ShelfStore;
 }
 
 const STOP_WORDS = /^(stop|cancel|abort|halt|never ?mind)[.!]?$/i;
@@ -204,6 +224,9 @@ export class AppController {
   /** Last text heard while armed that wasn't the user (echo): the stream must restart before it listens. */
   #armedText = '';
   #micErrors = 0;
+  #shelfStore: ShelfStore | null;
+  /** Said once the current reply finishes (e.g. "Shelved." for a thought shelved over it). */
+  #pendingAck: string | null = null;
 
   constructor(deps: AppControllerDeps) {
     this.#gw = deps.gateway;
@@ -216,6 +239,7 @@ export class AppController {
     this.#tickMs = deps.tickMs ?? 500;
     this.#progressUpdates = deps.progressUpdates ?? true;
     this.#askGapMs = deps.askGapMs ?? DEFAULT_GAP_MS;
+    this.#shelfStore = deps.shelfStore ?? null;
     this.#state = {
       mode: deps.initialMode ?? 'voice',
       connection: this.#gw.connection,
@@ -236,6 +260,7 @@ export class AppController {
       ask: null,
       micMode: deps.micMode ?? 'ptt',
       openMic: false,
+      shelf: this.#shelfStore?.load() ?? [],
     };
     this.#unsubs.push(
       this.#gw.subscribe((e) => this.#onGateway(e)),
@@ -435,6 +460,9 @@ export class AppController {
       this.endOpenMic();
       return 'command';
     }
+    // Shelf before anything else: a thought for later must never steer the agent.
+    const shelfCmd = parseShelfCommand(text);
+    if (shelfCmd) return this.#shelf(shelfCmd);
     // Built-in commands first: answered on the client, never sent to the agent.
     const cmd = parseCommand(text);
     if (cmd?.kind === 'recap') return this.#recap();
@@ -477,6 +505,45 @@ export class AppController {
     this.#gw.prompt(text).catch((err: unknown) => this.#fail(err));
     if (this.#progressUpdates) void this.#announce(working);
     return 'prompted';
+  }
+
+  #shelf(cmd: ShelfCommand): SubmitOutcome {
+    let say: string;
+    if (cmd.kind === 'shelve') {
+      if (!cmd.text) say = 'Say the thought first, then shelve this.';
+      else {
+        this.#addToShelf(cmd.text);
+        say = 'Shelved.';
+      }
+    } else if (cmd.kind === 'clear') {
+      this.#saveShelf([]);
+      say = 'Shelf cleared.';
+    } else say = spokenShelf(this.#state.shelf);
+    this.#set({ notice: say });
+    // An interrupted ask flow carries on after the acknowledgement.
+    void this.#announce(say).then((ok) => ok && this.#askKick());
+    return 'command';
+  }
+
+  /** Removes one shelf item (tap). */
+  removeFromShelf(at: number): void {
+    this.#saveShelf(this.#state.shelf.filter((i) => i.at !== at));
+  }
+
+  #addToShelf(text: string) {
+    const c = this.#state.conversation;
+    const turnId = c.activeTurnId ?? c.lastResult?.turnId ?? null;
+    const last = this.#state.shelf.at(-1)?.at ?? 0;
+    this.#saveShelf(shelve(this.#state.shelf, { text, at: Math.max(this.#now(), last + 1), turnId }));
+  }
+
+  #saveShelf(items: ShelfItem[]) {
+    this.#set({ shelf: items });
+    try {
+      this.#shelfStore?.save(items);
+    } catch {
+      /* storage unavailable: the shelf still works for this visit */
+    }
   }
 
   #recap(): SubmitOutcome {
@@ -670,6 +737,16 @@ export class AppController {
           return;
         }
         if (barged) {
+          // A thought shelved over a reply: keep it, let the reply carry on, say "Shelved." after it.
+          const sh = parseShelfCommand(text);
+          if (sh?.kind === 'shelve' && sh.text && this.#state.playback?.paused) {
+            this.#addToShelf(sh.text);
+            this.#pendingAck = 'Shelved.';
+            this.#set({ notice: 'Shelved.' });
+            this.togglePause();
+            this.#arm();
+            return;
+          }
           this.#finishPlayback();
           this.#stopAnnouncement();
           // "stop" over a reply means stop talking (and stop work, if any) — never a prompt.
@@ -803,7 +880,10 @@ export class AppController {
     });
     if (seq === this.#speakSeq) {
       this.#endPlayback();
-      this.#askBegin(reply);
+      const ack = this.#pendingAck;
+      this.#pendingAck = null;
+      if (ack) void this.#announce(ack).then(() => this.#askBegin(reply));
+      else this.#askBegin(reply);
     }
   }
 
