@@ -52,20 +52,42 @@ export function spokenTool(name: string, args: unknown): string {
       return file ? `Writing ${file}.` : 'Writing a file.';
     case 'edit':
       return file ? `Editing ${file}.` : 'Editing a file.';
-    case 'bash': {
-      const cmd = typeof a.command === 'string' ? a.command.trim() : '';
-      const head = cmd.split(/\s+/).slice(0, 3).join(' ');
-      return head && !PATHISH.test(head) ? `Running ${head}.` : 'Running a command.';
-    }
+    case 'bash':
+      return spokenCommand(typeof a.command === 'string' ? a.command : '');
     default:
       return `Using ${name}.`;
   }
 }
 
+/**
+ * What a shell command does, in at most 8 plain words. Never the command
+ * itself: commands are unreadable aloud, so they are described by kind.
+ */
+const COMMAND_KINDS: Array<[RegExp, string]> = [
+  [/\b(?:test|tests|jest|vitest|pytest|mocha|playwright|go test|cargo test|rspec)\b/, 'Running the tests.'],
+  [/\b(?:lint|eslint|prettier|ruff|flake8|black|tsc|typecheck|mypy)\b/, 'Checking the code.'],
+  [/\b(?:build|vite build|webpack|make|cargo build|go build|compile)\b/, 'Running the build.'],
+  [/\b(?:npm (?:i|install|ci)|pnpm (?:i|install|add)|yarn(?: add| install)?|pip3? install|uv (?:add|sync)|bundle install|cargo add|go get|npm add)\b/, 'Installing dependencies.'],
+  [/^(?:git)\b/, 'Checking the git history.'],
+  [/^(?:ls|find|tree|grep|rg|cat|head|tail|wc|stat)\b/, 'Looking through the files.'],
+  [/^(?:mkdir|cp|mv|touch|rm|ln|chmod)\b/, 'Rearranging files.'],
+  [/\b(?:dev|start|serve|preview)\b/, 'Starting the app.'],
+  [/^(?:curl|wget|http)\b/, 'Making a web request.'],
+];
+
+export function spokenCommand(command: string): string {
+  const c = command.trim().toLowerCase().replace(/^(?:cd \S+ && |sudo )+/, '');
+  if (!c) return 'Running a command.';
+  return COMMAND_KINDS.find(([re]) => re.test(c))?.[1] ?? 'Running a command.';
+}
+
+/** Shell words that mean a sentence is quoting a command (never said aloud). */
+const SHELLY = /\b(?:npm|npx|pnpm|yarn|pip3?|python3?|node|git|ls|cd|grep|rg|curl|wget|make|cargo|docker|kubectl|sudo|rm|mkdir|sed|awk|chmod|tsc|bash|sh)\b|--?\w/;
+
 /** Narration worth saying aloud, or null if it looks like code or is empty. One sentence, ≤ 20 words. */
 export function spokenNarration(text: string): string | null {
   const s = firstSentence(text.replace(/\s+/g, ' '));
-  if (!s || PATHISH.test(s) || /```|`/.test(text)) return null;
+  if (!s || PATHISH.test(s) || SHELLY.test(s) || /```|`/.test(text)) return null;
   const words = s.split(' ');
   return words.length > 20 ? null : s;
 }

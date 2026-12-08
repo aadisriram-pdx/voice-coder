@@ -23,10 +23,28 @@ describe('spoken helpers', () => {
 
   it('tool calls and narration in plain, path-free words', () => {
     assert.equal(spokenTool('read', { path: 'src/app/session.ts' }), 'Reading session.ts.');
-    assert.equal(spokenTool('bash', { command: 'npm test -w @voice-coder/web' }), 'Running npm test -w.');
-    assert.equal(spokenTool('bash', { command: 'cat ./a/b > out.txt' }), 'Running a command.');
+    // Commands are never read aloud: described by kind in ≤ 8 words.
+    const said: Record<string, string> = {
+      'npm test -w @voice-coder/web': 'Running the tests.',
+      'cd app && pytest -k checkout': 'Running the tests.',
+      'npm install express': 'Installing dependencies.',
+      'npx tsc --noEmit': 'Checking the code.',
+      'npm run build': 'Running the build.',
+      'git status --short': 'Checking the git history.',
+      'grep -rn foo src': 'Looking through the files.',
+      'cat ./a/b > out.txt': 'Looking through the files.',
+      'mkdir -p src/components': 'Rearranging files.',
+      'openssl rand -hex 16': 'Running a command.',
+    };
+    for (const [cmd, out] of Object.entries(said)) {
+      const s = spokenTool('bash', { command: cmd });
+      assert.equal(s, out, cmd);
+      assert.ok(s.split(' ').length <= 8);
+    }
     assert.equal(spokenNarration('Let me look at the session handling first.'), 'Let me look at the session handling first.');
     assert.equal(spokenNarration('Checking `src/x.ts` now.'), null);
+    assert.equal(spokenNarration('Let me run npm install first.'), null, 'narration quoting a command is not said');
+    assert.equal(spokenNarration('Running the linter with --fix.'), null);
   });
 });
 
@@ -37,7 +55,7 @@ describe('ProgressLoop', () => {
     assert.equal(p.tick(4999, true), null, 'not yet 5 s');
     p.onEvent({ type: 'tool_start', name: 'read', args: { path: 'e2e/checkout.spec.ts' } });
     p.onEvent({ type: 'tool_start', name: 'bash', args: { command: 'pnpm test checkout' } });
-    assert.equal(p.tick(5000, true), 'Running pnpm test checkout.', 'only the newest update');
+    assert.equal(p.tick(5000, true), 'Running the tests.', 'only the newest update');
     assert.equal(p.tick(9000, true), null);
     assert.equal(p.tick(10_000, true), CONTINUING, 'nothing new: continuing');
   });
