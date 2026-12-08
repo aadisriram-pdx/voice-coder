@@ -3,6 +3,7 @@
  * `npm run app` at the repo root, which also starts the web host). Listens on
  * $PORT, 0.0.0.0.
  */
+import { turnLogLine } from './turn-log.ts';
 import { mkdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { AgentSession, createAnthropicClient } from '@voice-coder/coding-agent';
@@ -27,6 +28,7 @@ const sessions = new SessionRegistry({
     const cwd = cfg.workspacePerSession ? join(cfg.workspaceRoot, id) : cfg.workspaceRoot;
     mkdirSync(cwd, { recursive: true });
     const session = new AgentSession({ cwd, model });
+    session.subscribe((e) => e.type === 'turn_end' && console.log(turnLogLine(id, e.result)));
     return { session, workspaceLabel: cfg.workspaceLabel ?? basename(cfg.workspacePerSession ? cfg.workspaceRoot : cwd), dispose: () => session.abort() };
   },
 });
