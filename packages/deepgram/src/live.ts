@@ -169,7 +169,10 @@ export function listen(ctx: LiveContext, opts: ListenOptions): LiveTranscription
     }
   });
 
-  ws.addEventListener('close', (ev: CloseEvent) => finish(ev.code, ev.reason));
+  ws.addEventListener('close', (ev) => {
+    const { code, reason } = ev as unknown as { code: number; reason: string }; // CloseEvent isn't a Node global type
+    finish(code, reason);
+  });
 
   const sendControl = (type: 'CloseStream' | 'Finalize' | 'KeepAlive') => {
     if (state === 'open') ws.send(JSON.stringify({ type }));
