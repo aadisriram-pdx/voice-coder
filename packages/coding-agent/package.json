@@ -1,0 +1,23 @@
+{
+  "name": "@voice-coder/coding-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Pi-style coding agent (read/write/edit/bash) that returns a text-mode and a voice-mode response for every turn.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "test:live": "node --test test/live.e2e.test.ts",
+    "repl": "node scripts/repl.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  }
+}
