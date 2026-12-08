@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ConfigError, loadConfig } from '../src/config.ts';
 
 const none = '/nonexistent/settings.json';
@@ -27,5 +30,22 @@ describe('loadConfig', () => {
     assert.equal(d.deepgramApiKey, 'dg');
     assert.equal(d.workspaceLabel, 'mine');
     assert.match(d.workspaceDir, /\/workspace$/);
+  });
+});
+
+describe('keys from ~/.claude/settings.json (local dev)', () => {
+  it('takes both the Anthropic and the Deepgram key (either name) from settings when env has none', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'vc-cfg-'));
+    try {
+      const settings = join(dir, 'settings.json');
+      writeFileSync(settings, JSON.stringify({ env: { ANT_API_KEY: 'from-settings', DEEPGRAM_KEY: 'dg-from-settings' } }));
+      const c = loadConfig({ APP_ACCESS_TOKEN: '0123456789abcdef' }, { settingsPath: settings });
+      assert.equal(c.anthropicApiKey, 'from-settings');
+      assert.equal(c.deepgramApiKey, 'dg-from-settings');
+      const e = loadConfig({ APP_ACCESS_TOKEN: '0123456789abcdef', DEEPGRAM_API_KEY: 'dg-env' }, { settingsPath: settings });
+      assert.equal(e.deepgramApiKey, 'dg-env', 'env wins over settings');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
