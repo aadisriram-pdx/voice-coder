@@ -5,6 +5,7 @@
  */
 import { Checkpoints } from './checkpoints.ts';
 import { turnLogLine } from './turn-log.ts';
+import { seedDemoWorkspace } from './demo-seed.ts';
 import { mkdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { type Message, AgentSession, createAnthropicClient } from '@voice-coder/coding-agent';
@@ -28,8 +29,14 @@ const sessions = new SessionRegistry({
   create: (id) => {
     const cwd = cfg.workspacePerSession ? join(cfg.workspaceRoot, id) : cfg.workspaceRoot;
     mkdirSync(cwd, { recursive: true });
+    const demoNote = cfg.workspacePerSession ? seedDemoWorkspace(id, cwd) : null; // demo-… sessions start from the F1 starter
     const agent = (seed?: { messages: Message[]; turnIdPrefix: string }) => {
-      const s = new AgentSession({ cwd, model, ...(seed ? { initialMessages: seed.messages, turnIdPrefix: seed.turnIdPrefix } : {}) });
+      const s = new AgentSession({
+        cwd,
+        model,
+        ...(demoNote ? { systemPromptExtra: demoNote } : {}),
+        ...(seed ? { initialMessages: seed.messages, turnIdPrefix: seed.turnIdPrefix } : {}),
+      });
       s.subscribe((e) => e.type === 'turn_end' && console.log(turnLogLine(id, e.result)));
       return s;
     };

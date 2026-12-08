@@ -135,7 +135,8 @@ function answerScript(prompt: string): Script {
     };
   }
   const label = m[2]!;
-  if (/dummy data/i.test(label)) return f1BuildScript();
+  const driver = F1_DRIVERS.find((d) => label.startsWith(d));
+  if (driver) return f1BuildScript(driver);
   return {
     steps: [
       { kind: 'tool', name: 'write', args: { path: 'e2e/helpers/stripe.ts' }, output: 'Wrote 4 lines.' },
@@ -154,12 +155,14 @@ function answerScript(prompt: string): Script {
 
 // ---- Demo mode: the Formula 1 tracker (dummy data, no real APIs) -----------
 
+const F1_DRIVERS = ['Lando Norris', 'Max Verstappen', 'Charles Leclerc'];
+
 const F1_QUESTION: AgentQuestion = {
-  question: 'Where should the race calendar and the news come from?',
+  question: 'Which driver should the tracker follow?',
   options: [
-    { label: 'Dummy data', description: 'Bundled sample season and articles; no API keys, works offline', recommended: true },
-    { label: 'Live F1 API', description: 'Real calendar from a public API; needs network access', recommended: false },
-    { label: 'News RSS feeds', description: 'Real articles; needs a feed per outlet', recommended: false },
+    { label: 'Lando Norris', description: 'Best recent form, the most news coverage', recommended: true },
+    { label: 'Max Verstappen', description: 'Four-time champion, steady stream of stories', recommended: false },
+    { label: 'Charles Leclerc', description: 'Ferrari lead, strong qualifying record', recommended: false },
   ],
 };
 
@@ -174,8 +177,8 @@ function f1Script(p: string): Script | null {
         { kind: 'tool', name: 'bash', args: { command: 'ls' }, output: '(empty workspace)' },
       ],
       final: {
-        text: 'Plan: a single-page **F1 tracker** with a season calendar and a news feed filtered to your driver.\n\nOne decision first: where the data comes from.',
-        voice: "I'll build a single page Formula 1 tracker with the season calendar and news about your driver. One decision first.",
+        text: 'Plan: a single-page **F1 tracker** with a season calendar and a news feed filtered to your driver.\n\nSome drivers to choose from:',
+        voice: "I'll build a single page Formula 1 tracker with the season calendar and news about your driver. Here are some drivers to choose from.",
       },
       question: F1_QUESTION,
     };
@@ -222,7 +225,7 @@ function f1Script(p: string): Script | null {
   return null;
 }
 
-function f1BuildScript(): Script {
+function f1BuildScript(driver: string): Script {
   return {
     steps: [
       f1Tool('write', 'src/data.js', 'Wrote a sample 2026 season and 12 articles.'),
@@ -231,8 +234,8 @@ function f1BuildScript(): Script {
       { kind: 'tool', name: 'bash', args: { command: 'npx serve -l 3000 .' }, output: 'Serving on http://localhost:3000' },
     ],
     final: {
-      text: 'Built the **F1 tracker** with dummy data.\n\n- `index.html`, `src/app.js` — calendar of all 24 rounds, next one highlighted\n- `src/data.js` — sample season + news, filtered to your driver (**Lando Norris**)\n\nNo API calls; everything runs offline.',
-      voice: 'Done. The tracker shows the full calendar and a news feed for Lando Norris, all from sample data, so no API calls.',
+      text: `Built the **F1 tracker** with dummy data.\n\n- \`index.html\`, \`src/app.js\` — calendar of all 24 rounds, next one highlighted\n- \`src/data.js\` — sample season + news, filtered to **${driver}**\n\nNo API calls; everything runs offline.`,
+      voice: `Done. The tracker shows the full calendar and a news feed for ${driver}, all from sample data, so no API calls.`,
     },
   };
 }

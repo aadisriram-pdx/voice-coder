@@ -39,11 +39,11 @@ test('one click: F1 app by voice, question answered by bookmark/bookmark/pick, f
   const spoken = await page.evaluate(() => window.__vc!.speechOut.spoken);
   const said = (re: RegExp) => expect(spoken.some((t) => re.test(t)), `spoken: ${re}`).toBe(true);
   // The question: options read one at a time, two bookmarked, read back, option one picked.
-  said(/^Where should the race calendar and the news come from\?/);
-  said(/^Option one: Dummy data\. Recommended\.$/);
+  said(/^Which driver should the tracker follow\?/);
+  said(/^Option one: Lando Norris\. Recommended\.$/);
   said(/^You bookmarked two options\.$/);
-  said(/^Okay, going with Dummy data\.$/);
-  said(/news feed for Lando Norris/); // built with the dummy-data option
+  said(/^Okay, going with Lando Norris\.$/);
+  said(/news feed for Lando Norris, all from sample data/); // built for the picked driver
   // Incremental features, each a voice turn.
   said(/last race panel/);
   said(/next race card/);

@@ -1,0 +1,18 @@
+:root { --bg: #15161c; --card: #1f2029; --text: #eceef4; --muted: #8b8fa3; --accent: #ff5a36; }
+* { box-sizing: border-box; }
+body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+.top { padding: 24px 20px 8px; }
+.top h1 { margin: 0; font-size: 26px; }
+.sub { margin: 4px 0 0; color: var(--muted); }
+main { display: grid; gap: 16px; padding: 16px 20px 32px; max-width: 760px; }
+.card { background: var(--card); border-radius: 12px; padding: 16px 18px; }
+.card h2 { margin: 0 0 10px; font-size: 17px; }
+.races, .news { margin: 0; padding: 0; list-style: none; display: grid; gap: 8px; }
+.races li { display: flex; justify-content: space-between; gap: 12px; }
+.races li.next { color: var(--accent); font-weight: 600; }
+.races .date, .news .meta { color: var(--muted); font-size: 13px; }
+.news a { color: var(--text); text-decoration: none; }
+.news a:hover { text-decoration: underline; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 6px 4px; border-bottom: 1px solid #2c2e3a; }
+th { color: var(--muted); font-weight: 500; font-size: 13px; }
