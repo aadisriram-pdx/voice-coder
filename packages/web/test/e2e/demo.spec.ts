@@ -18,10 +18,19 @@ test('the app has a Demo button that opens the walkthrough', async ({ page }) =>
   await expect(page.getByTestId('demo-step')).toHaveCount(8);
 });
 
-test('one click: F1 app by voice, question answered by bookmark/bookmark/pick, features, stash, recap ×2, rewind', async ({ page }) => {
+test('one click: F1 app by voice, question answered by bookmark/bookmark/pick, features with Peek, stash, recap ×2, rewind', async ({ page }) => {
   test.setTimeout(180_000);
   await page.goto(DEMO);
   await expect(page.getByTestId('connection')).toHaveText('Connected');
+  // Record every Peek open/close the walkthrough makes.
+  await page.evaluate(() => {
+    const w = window as unknown as { __peeks: boolean[] };
+    w.__peeks = [window.__vc!.controller.getState().peek];
+    window.__vc!.controller.subscribe(() => {
+      const p = window.__vc!.controller.getState().peek;
+      if (w.__peeks.at(-1) !== p) w.__peeks.push(p);
+    });
+  });
   await page.getByTestId('demo-start').click();
   await expect(page.getByTestId('demo-panel')).toHaveAttribute('data-state', 'running');
   await expect(page.getByTestId('demo-panel')).toHaveAttribute('data-state', 'done', { timeout: 170_000 });
@@ -42,10 +51,13 @@ test('one click: F1 app by voice, question answered by bookmark/bookmark/pick, f
   said(/tabs for the calendar/);
   // Side thought stashed, not sent.
   said(/^Stashed\.$/);
+  // Peek opened once mid-turn and closed again.
+  expect(await page.evaluate(() => (window as unknown as { __peeks: boolean[] }).__peeks)).toEqual([false, true, false]);
   // Recap, recap again, rewind.
   said(/^Rewound\./);
 
   const s = await page.evaluate(() => window.__vc!.controller.getState());
+  expect(s.peek).toBe(false);
   expect(s.shelf.map((i) => i.text)).toEqual([expect.stringMatching(/weather in Bangalore/i)]);
   expect(s.conversation.items.filter((i) => i.kind === 'user').map((i) => (i.kind === 'user' ? i.text : ''))).not.toContain(
     expect.stringMatching(/Bangalore/),

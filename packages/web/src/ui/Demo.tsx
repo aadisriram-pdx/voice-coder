@@ -30,7 +30,7 @@ export function DemoButton() {
 }
 
 const STEP_LINE: Record<DemoStep['kind'], (s: DemoStep) => string> = {
-  prompt: (s) => (s.kind === 'prompt' ? `“${s.text}”` : ''),
+  prompt: (s) => (s.kind === 'prompt' ? `“${s.text}”${s.peek ? ' · Peek opens while the agent works' : ''}` : ''),
   stash: (s) => (s.kind === 'stash' ? `“${s.text}”` : ''),
   recap: (s) => (s.kind === 'recap' ? s.lines.map((l) => `“${l}”`).join(' · ') : ''),
   rewind: () => '“rewind”',
@@ -53,7 +53,7 @@ export function DemoPanel({ demo }: { demo: DemoDirector }) {
       {s.state === 'ready' ? (
         <p className="demo-copy">
           A scripted user talks to the real app, out loud: it builds a Formula 1 tracker, answers the agent's question by voice (bookmark, bookmark, pick),
-          adds features turn by turn, stashes a side thought, then recaps and rewinds. Sound on.
+          adds features turn by turn (peeking at the full transcript mid-turn), stashes a side thought, then recaps and rewinds. Sound on.
         </p>
       ) : (
         <p className="demo-now" data-testid="demo-status">

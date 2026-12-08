@@ -7,10 +7,13 @@
  * app: the controller, the middleware and the agent behind the gateway.
  *
  * Script (DEMO_SCRIPT):
- *   1. Opening prompt: an F1 calendar + driver news app (dummy data).
+ *   1. Opening prompt: an F1 calendar + driver news app.
  *   2. Every question the agent asks: bookmark options one and two while they
- *      are read, then "pick one" (the recommended, mock-data option).
- *   3–6. Incremental features: last race, next race, driver stats, tabs.
+ *      are read, then pick: the dummy-data option if there is one (no real
+ *      API calls in a demo), else the recommended one, else option one.
+ *   3–6. Incremental features: last race (with Peek opened mid-turn to show
+ *      the full transcript while audio keeps playing), next race, driver
+ *      stats, tabs.
  *   7. A side thought, stashed: "I also would love to know the weather in Bangalore, stash it."
  *   8. "Claude recap", "recap" again (one turn back), "rewind".
  *
@@ -24,7 +27,7 @@ import type { FakeSpeechInput } from '../speech/fake-speech.ts';
 import { splitWords, type SpeechOutput } from '../speech/types.ts';
 
 export type DemoStep =
-  | { kind: 'prompt'; label: string; text: string }
+  | { kind: 'prompt'; label: string; text: string; /** Open Peek while the agent works, then close it. */ peek?: boolean }
   | { kind: 'stash'; label: string; text: string }
   | { kind: 'recap'; label: string; lines: string[] }
   | { kind: 'rewind'; label: string };
@@ -33,9 +36,9 @@ export const DEMO_SCRIPT: readonly DemoStep[] = [
   {
     kind: 'prompt',
     label: 'Opening prompt',
-    text: 'Build an app that tracks the Formula 1 calendar and all news articles about my favorite driver. Use dummy data, no real API calls.',
+    text: 'Build an app that tracks the Formula 1 calendar and all news articles about my favorite driver.',
   },
-  { kind: 'prompt', label: 'Last race stats', text: 'Add stats about the last race.' },
+  { kind: 'prompt', label: 'Last race stats, with Peek', text: 'Add stats about the last race.', peek: true },
   { kind: 'prompt', label: 'Next race stats', text: 'Now add stats about the next race.' },
   { kind: 'prompt', label: 'Driver stats', text: 'Add stats about my driver, like total miles driven and races.' },
   { kind: 'prompt', label: 'Tabs for each view', text: 'Add tabs for each of these views so I can see them all on a single page.' },
@@ -45,7 +48,7 @@ export const DEMO_SCRIPT: readonly DemoStep[] = [
 ];
 
 /** Said when the agent asks an open question (no options) mid-demo. */
-export const OPEN_ANSWER = 'Use Lando Norris as my driver, and go with whatever you recommend for the rest.';
+export const OPEN_ANSWER = 'My favorite driver is Lando Norris.';
 
 export interface DemoStatus {
   state: 'ready' | 'running' | 'done' | 'stopped' | 'error';
@@ -144,7 +147,7 @@ export class DemoDirector {
       case 'prompt':
         await this.#settle();
         await this.#say(step.text);
-        await this.#followTurn();
+        await this.#followTurn(step.peek ?? false);
         return;
       case 'stash':
         await this.#settle();
@@ -176,9 +179,10 @@ export class DemoDirector {
   }
 
   /** After a prompt: follow the turn (and any questions it asks) until the agent is done and quiet. */
-  async #followTurn() {
+  async #followTurn(peek: boolean) {
     this.#detail('Agent working');
     await this.#until(() => this.#s().agent === 'running', 20_000, 'the agent to start');
+    if (peek) await this.#peek();
     for (let guard = 0; guard < 8; guard++) {
       await this.#until(() => this.#s().agent === 'idle' && (this.#quiet() || !!this.#s().ask), this.#turnTimeout, 'the agent to finish');
       if (this.#s().ask) {
@@ -201,6 +205,26 @@ export class DemoDirector {
     }
   }
 
+  /**
+   * Peek mid-turn: open the full transcript (tool calls, narration, the reply
+   * as text) while the agent works and speaks, hold it, then close it.
+   */
+  async #peek() {
+    await sleep(800); // let the first tool call land, so there is something to see
+    if (this.#s().mode !== 'voice') return;
+    this.#detail('Peek: the full transcript, while audio keeps playing');
+    if (!this.#s().peek) this.#c.togglePeek();
+    try {
+      const t0 = Date.now();
+      const replyPlaying = () => (this.#s().playback?.spoken ?? -1) >= 6;
+      await this.#until(() => replyPlaying() || Date.now() - t0 > 12_000 || (this.#s().agent === 'idle' && this.#quiet()), this.#turnTimeout, 'the reply');
+      await sleep(2500);
+    } finally {
+      this.#c.closePeek();
+    }
+    this.#detail('Agent working');
+  }
+
   /** Ask flow: bookmark options one and two while they are read, then pick one. */
   async #answerQuestion() {
     const ask = () => this.#s().ask;
@@ -210,8 +234,10 @@ export class DemoDirector {
     };
     const options = this.#s().question?.question?.options ?? [];
     const n = options.length;
-    // Choose option one (the dummy-data option in the demo) unless the agent recommends option two.
-    const choice = options[1]?.recommended && !options[0]?.recommended ? 'two' : 'one';
+    // A demo makes no real API calls: prefer a dummy/sample-data option, then the recommended one, then option one.
+    const dummy = options.findIndex((o) => DUMMY_DATA.test(`${o.label} ${o.description ?? ''}`));
+    const recommended = options.findIndex((o) => o.recommended);
+    const choice = NUMBER_WORDS[dummy >= 0 ? dummy : recommended >= 0 ? recommended : 0] ?? 'one';
     for (const option of n >= 2 ? [0, 1] : [0]) {
       this.#detail(`Bookmarking option ${option === 0 ? 'one' : 'two'}`);
       await this.#untilStable(() => readingGap(option) || (ask()?.phase ?? 'reading') !== 'reading', 60_000, `option ${option + 1} to be read`);
@@ -305,5 +331,8 @@ export class DemoDirector {
     for (const l of [...this.#listeners]) l(this.#status);
   }
 }
+
+const DUMMY_DATA = /\b(dummy|sample|mock|fake|seed(ed)?|placeholder|static|hard-?coded|local json)\b/i;
+const NUMBER_WORDS = ['one', 'two', 'three'];
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
