@@ -50,6 +50,6 @@ npm run test:live                               # real model smoke test (skips i
 npm run repl -- ../some-project
 ```
 
-`AGENT_MODEL` overrides the default model (`claude-sonnet-5-5`).
+`AGENT_MODEL` overrides the default model (`claude-sonnet-5-5`). `AGENT_EFFORT` (`low|medium|high|xhigh|max`) overrides the default effort (`low`), sent as `output_config.effort`.
 
 API key resolution (`resolveApiKey` / `requireApiKey`): `ANT_API_KEY` env → `ANTHROPIC_API_KEY` env → `env.ANT_API_KEY` in `~/.claude/settings.json`. Railway sets `ANT_API_KEY`; local dev uses the settings file. The adapter itself still just takes `apiKey`.

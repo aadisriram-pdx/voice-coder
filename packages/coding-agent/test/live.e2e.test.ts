@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { resolveApiKey } from '../src/config/api-key.ts';
-import { createAnthropicClient } from '../src/model/anthropic.ts';
+import { createAnthropicClient, isAnthropicEffort } from '../src/model/anthropic.ts';
 import { AgentSession } from '../src/session.ts';
 import { assertSpeakable, assertValidHistory } from './harness/assertions.ts';
 import { createWorkspace } from './harness/workspace.ts';
@@ -24,7 +24,7 @@ describe('live model', { skip: (!live && 'run via npm run test:live') || (!apiKe
     try {
       const session = new AgentSession({
         cwd: ws.dir,
-        model: createAnthropicClient({ apiKey: apiKey!, ...(process.env.AGENT_MODEL ? { model: process.env.AGENT_MODEL } : {}) }),
+        model: createAnthropicClient({ apiKey: apiKey!, ...(process.env.AGENT_MODEL ? { model: process.env.AGENT_MODEL } : {}), ...(isAnthropicEffort(process.env.AGENT_EFFORT) ? { effort: process.env.AGENT_EFFORT } : {}) }),
         maxIterations: 15,
       });
       session.subscribe((e) => {

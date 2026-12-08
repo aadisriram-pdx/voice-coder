@@ -1,6 +1,14 @@
 export * from './contract.ts';
 export { AgentSession, type AgentSessionOptions } from './session.ts';
-export { createAnthropicClient, DEFAULT_ANTHROPIC_MODEL, type AnthropicClientOptions } from './model/anthropic.ts';
+export {
+  createAnthropicClient,
+  DEFAULT_ANTHROPIC_MODEL,
+  DEFAULT_ANTHROPIC_EFFORT,
+  ANTHROPIC_EFFORTS,
+  isAnthropicEffort,
+  type AnthropicClientOptions,
+  type AnthropicEffort,
+} from './model/anthropic.ts';
 export type * from './model/types.ts';
 export { ModelError } from './model/types.ts';
 export { defaultTools, readTool, writeTool, editTool, bashTool, defineTool } from './tools/index.ts';

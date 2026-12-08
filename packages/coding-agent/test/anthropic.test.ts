@@ -63,6 +63,7 @@ describe('Anthropic adapter', () => {
     assert.equal(seen?.body.max_tokens, 123);
     assert.deepEqual(seen?.body.system, [{ type: 'text', text: 'SYS', cache_control: { type: 'ephemeral' } }]);
     assert.equal((seen?.body.tools as unknown[]).length, 1);
+    assert.deepEqual(seen?.body.output_config, { effort: 'low' }, 'default effort is low');
 
     assert.deepEqual(res, {
       content: [
@@ -84,6 +85,17 @@ describe('Anthropic adapter', () => {
     await client.complete({ system: 's', messages: [], tools: [], maxTokens: 400 });
     assert.equal('tools' in body, false);
     assert.equal(body.max_tokens, 400);
+  });
+
+  it('sends the configured effort and rejects unknown values', async () => {
+    let body: Record<string, unknown> = {};
+    handler = (_req, b) => {
+      body = JSON.parse(b);
+      return { status: 200, json: { content: [{ type: 'text', text: 'ok' }], stop_reason: 'end_turn' } };
+    };
+    await createAnthropicClient({ apiKey: 'k', baseUrl, effort: 'high' }).complete({ system: 's', messages: [], tools: [] });
+    assert.deepEqual(body.output_config, { effort: 'high' });
+    assert.throws(() => createAnthropicClient({ apiKey: 'k', effort: 'turbo' as never }), /invalid effort/);
   });
 
   it('throws ModelError with status on non-2xx', async () => {

@@ -9,7 +9,7 @@
  */
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
-import { AgentSession, createAnthropicClient, requireApiKey } from '../src/index.ts';
+import { AgentSession, createAnthropicClient, isAnthropicEffort, requireApiKey } from '../src/index.ts';
 
 let apiKey: string;
 try {
@@ -23,7 +23,7 @@ try {
 const cwd = resolve(process.argv[2] ?? process.cwd());
 const session = new AgentSession({
   cwd,
-  model: createAnthropicClient({ apiKey, ...(process.env.AGENT_MODEL ? { model: process.env.AGENT_MODEL } : {}) }),
+  model: createAnthropicClient({ apiKey, ...(process.env.AGENT_MODEL ? { model: process.env.AGENT_MODEL } : {}), ...(isAnthropicEffort(process.env.AGENT_EFFORT) ? { effort: process.env.AGENT_EFFORT } : {}) }),
 });
 
 const dim = (s: string) => `\x1b[2m${s}\x1b[0m`;

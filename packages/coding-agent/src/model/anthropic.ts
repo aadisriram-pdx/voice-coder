@@ -7,9 +7,16 @@ import {
   type StopReason,
 } from './types.ts';
 
+export const ANTHROPIC_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
+export type AnthropicEffort = (typeof ANTHROPIC_EFFORTS)[number];
+export const isAnthropicEffort = (v: unknown): v is AnthropicEffort =>
+  typeof v === 'string' && (ANTHROPIC_EFFORTS as readonly string[]).includes(v);
+
 export interface AnthropicClientOptions {
   apiKey: string;
   model?: string;
+  /** Sent as output_config.effort. Defaults to DEFAULT_ANTHROPIC_EFFORT. */
+  effort?: AnthropicEffort;
   baseUrl?: string;
   maxTokens?: number;
   /** Injected for tests. */
@@ -17,6 +24,8 @@ export interface AnthropicClientOptions {
 }
 
 export const DEFAULT_ANTHROPIC_MODEL = 'claude-sonnet-5-5';
+/** Low by default to keep dev usage cheap; raise per deployment via options/AGENT_EFFORT. */
+export const DEFAULT_ANTHROPIC_EFFORT: AnthropicEffort = 'low';
 const API_VERSION = '2023-06-01';
 
 type RawBlock = { type: string; [k: string]: unknown };
@@ -31,6 +40,8 @@ const STOP_REASONS = new Set<StopReason>(['end_turn', 'tool_use', 'max_tokens', 
 export function createAnthropicClient(options: AnthropicClientOptions): ModelClient {
   if (!options.apiKey) throw new Error('createAnthropicClient: apiKey is required');
   const model = options.model ?? DEFAULT_ANTHROPIC_MODEL;
+  const effort = options.effort ?? DEFAULT_ANTHROPIC_EFFORT;
+  if (!isAnthropicEffort(effort)) throw new Error(`createAnthropicClient: invalid effort "${String(effort)}"`);
   const baseUrl = (options.baseUrl ?? 'https://api.anthropic.com').replace(/\/+$/, '');
   const defaultMaxTokens = options.maxTokens ?? 8192;
   const doFetch = options.fetch ?? fetch;
@@ -43,6 +54,7 @@ export function createAnthropicClient(options: AnthropicClientOptions): ModelCli
         // Cache the (static) system prompt + tool block across loop iterations.
         system: [{ type: 'text', text: request.system, cache_control: { type: 'ephemeral' } }],
         messages: request.messages,
+        output_config: { effort },
       };
       if (request.tools.length > 0) body.tools = request.tools;
 
