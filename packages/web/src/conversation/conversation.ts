@@ -3,6 +3,7 @@
  * render-ready items. No I/O, no framework — node-testable.
  */
 
+import { matchOption } from '@voice-coder/middleware';
 import type { AgentEvent, AgentQuestion, QuestionAnswer, TurnResult, TurnStatus } from '../gateway/types.ts';
 
 export type InputVia = 'voice' | 'text' | 'tap';
@@ -214,9 +215,8 @@ export function openQuestion(state: ConversationState): ReplyItem | null {
 }
 
 const NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six'];
-const ORDINALS = ['first', 'second', 'third', 'fourth', 'fifth', 'sixth'];
 
-/** How a question and its options are read aloud (until the full ask-flow lands). */
+/** The question and its options as one text (karaoke; voice mode reads them via the ask flow). */
 export function questionSpeech(q: AgentQuestion): string {
   const opts = q.options.map((o, i) => `${cap(NUMBER_WORDS[i] ?? String(i + 1))}: ${o.label}${o.recommended ? ', recommended' : ''}.`);
   return `${q.question} ${opts.join(' ')}`;
@@ -234,17 +234,8 @@ export function playbackText(reply: Pick<ReplyItem, 'voice' | 'question'>): stri
  */
 export function parseAnswer(raw: string, q: AgentQuestion): QuestionAnswer {
   const text = raw.trim();
-  const t = text.toLowerCase().replace(/[.,!?]/g, ' ').replace(/\s+/g, ' ').trim();
-  const n = q.options.length;
-  const lead = /^(?:option |number |the )?(\d|one|two|three|four|five|six|first|second|third|fourth|fifth|sixth)(?: one| option)?\b/.exec(t);
-  if (lead) {
-    const w = lead[1]!;
-    const idx = /^\d$/.test(w) ? Number(w) - 1 : Math.max(NUMBER_WORDS.indexOf(w), ORDINALS.indexOf(w));
-    if (idx >= 0 && idx < n) return { kind: 'option', index: idx };
-  }
-  const byLabel = q.options.findIndex((o) => t.includes(o.label.toLowerCase()));
-  if (byLabel !== -1) return { kind: 'option', index: byLabel };
-  return { kind: 'other', text };
+  const idx = matchOption(text, q.options.map((o) => o.label));
+  return idx === null ? { kind: 'other', text } : { kind: 'option', index: idx };
 }
 
 /** Short words for the user's line after answering ("Two. Retry the confirm click."). */

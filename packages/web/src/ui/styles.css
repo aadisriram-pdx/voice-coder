@@ -118,6 +118,11 @@ button { font: inherit; color: inherit; }
   border-radius: var(--radius-lg); border: 1px solid var(--color-divider); background: var(--color-surface);
   color: var(--color-text); text-align: left; cursor: pointer; font-family: inherit;
 }
+.wait-row { display: flex; align-items: stretch; gap: 6px; }
+.wait-row .wait-option { flex: 1; min-width: 0; }
+.wait-row[data-current=true] .wait-option { border-color: var(--color-accent); background: var(--color-accent-900); }
+.wait-star { flex: none; width: 44px; border-radius: 14px; border: 1px solid var(--color-divider); background: transparent; color: var(--color-neutral-400); display: grid; place-items: center; font-size: 18px; cursor: pointer; }
+.wait-row[data-bookmarked=true] .wait-star { color: var(--color-accent-300); border-color: var(--color-accent); }
 .wait-option:hover { border-color: var(--color-accent); }
 .wait-option:active { background: var(--color-accent-900); }
 .wait-num { width: 34px; height: 34px; flex: none; border-radius: 50%; border: 1px solid var(--color-accent); color: var(--color-accent-300); display: grid; place-items: center; font-size: 16px; font-weight: 500; }

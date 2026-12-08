@@ -98,7 +98,7 @@ function TranscriptList({ state, controller }: { state: AppState; controller: Ap
         </div>
       )}
       {items.map((it) => (
-        <Item key={it.id} item={it} speaking={it.id === playingId} open={state.question?.id === it.id && state.agent === 'idle'} controller={controller} />
+        <Item key={it.id} item={it} speaking={it.id === playingId} open={state.question?.id === it.id && state.agent === 'idle'} bookmarks={state.ask?.replyId === it.id ? state.ask.bookmarks : []} controller={controller} />
       ))}
       {state.agent === 'running' && (
         <div className="activity" data-testid="activity">
@@ -110,7 +110,7 @@ function TranscriptList({ state, controller }: { state: AppState; controller: Ap
   );
 }
 
-function Item({ item, speaking, open, controller }: { item: TranscriptItem; speaking: boolean; open: boolean; controller: AppController }) {
+function Item({ item, speaking, open, bookmarks, controller }: { item: TranscriptItem; speaking: boolean; open: boolean; bookmarks: number[]; controller: AppController }) {
   switch (item.kind) {
     case 'user':
       return (
@@ -155,7 +155,7 @@ function Item({ item, speaking, open, controller }: { item: TranscriptItem; spea
             )}
             <ReplyBody text={item.text} />
           </div>
-          {item.question && <QuestionCard item={item} open={open} controller={controller} />}
+          {item.question && <QuestionCard item={item} open={open} bookmarks={bookmarks} controller={controller} />}
         </>
       );
   }
@@ -220,7 +220,7 @@ const VIA: Record<string, [string, string]> = {
   text: ['Answered by text', 'ph-keyboard'],
 };
 
-function QuestionCard({ item, open, controller }: { item: ReplyItem; open: boolean; controller: AppController }) {
+function QuestionCard({ item, open, bookmarks, controller }: { item: ReplyItem; open: boolean; bookmarks: number[]; controller: AppController }) {
   const q = item.question!;
   const ans = item.answered;
   const chosen = ans?.answer.kind === 'option' ? ans.answer.index : -1;
@@ -235,6 +235,7 @@ function QuestionCard({ item, open, controller }: { item: ReplyItem; open: boole
           className={`q-option ${chosen === i ? 'chosen' : ''} ${ans && chosen !== i ? 'faded' : ''}`}
           data-testid="option"
           data-n={i + 1}
+          data-bookmarked={bookmarks.includes(i)}
           disabled={!open}
           onClick={() => controller.answer({ kind: 'option', index: i }, 'tap')}
         >
@@ -243,6 +244,7 @@ function QuestionCard({ item, open, controller }: { item: ReplyItem; open: boole
             <span className="q-label">{o.label}</span>
             <span className="q-sub">{[o.recommended ? 'Recommended' : '', o.description ?? ''].filter(Boolean).join(' · ')}</span>
           </span>
+          {bookmarks.includes(i) && chosen !== i && <Icon name="ph-star" fill className="accent" />}
           {chosen === i && <Icon name="ph-check" className="accent" />}
         </button>
       ))}

@@ -26,6 +26,14 @@
  *   latest update after every 5 s of silence until the reply arrives.
  *   Middleware speech is an "announcement": spoken, interruptible, not karaoke.
  *
+ * Ask flow (voice mode, reply with a question): after the reply's voice text
+ *   the middleware AskFlow reads the question, then each option with a 2 s
+ *   gap (mic open) between them. "bookmark" stars the option being read or
+ *   just read and moves on; after the last option the bookmarks are recapped
+ *   ("You bookmarked two options." + each one) and the user chooses. A choice
+ *   is read back ("Going with option two… Say no to change.") then sent.
+ *   Taps still answer at once; text mode uses the question card only.
+ *
  * Peek shows the transcript over voice mode without touching playback.
  * Text mode never speaks (recaps appear as notes).
  */
@@ -45,7 +53,17 @@ import {
   type ReplyItem,
 } from '../conversation/conversation.ts';
 import type { Playback } from '../conversation/karaoke.ts';
-import { parseCommand, ProgressLoop, RecapBook, type RecapSummarizer } from '@voice-coder/middleware';
+import {
+  AskFlow,
+  DEFAULT_GAP_MS,
+  isAskControl,
+  matchOption,
+  parseCommand,
+  ProgressLoop,
+  RecapBook,
+  type AskSnapshot,
+  type RecapSummarizer,
+} from '@voice-coder/middleware';
 
 export type Mode = 'voice' | 'text';
 /** armed = open during playback, waiting for the user to barge in. */
@@ -82,6 +100,8 @@ export interface AppState {
   announcement: string | null;
   /** In recap mode: "recap" steps back, "done" returns. */
   recapMode: boolean;
+  /** Voice ask flow for the open question (reading, bookmarks, choice). */
+  ask: (AskSnapshot & { replyId: string }) | null;
 }
 
 export type VoicePhase = 'offline' | 'listening' | 'announcing' | 'paused' | 'speaking' | 'working' | 'waiting' | 'idle';
@@ -117,6 +137,8 @@ export interface AppControllerDeps {
   /** Progress ticker period; 0 = tests call pulse() themselves (default 500 ms). */
   tickMs?: number;
   now?: () => number;
+  /** Silence before each option and after the last, while the ask flow reads (default 2000 ms). */
+  askGapMs?: number;
 }
 
 const STOP_WORDS = /^(stop|cancel|abort|halt|never ?mind)[.!]?$/i;
@@ -150,6 +172,14 @@ export class AppController {
   #announcementPaused = false;
   /** turnId -> prompt, for the recap turn log. */
   #prompts = new Map<string, string>();
+  #ask: { flow: AskFlow; replyId: string } | null = null;
+  #askGapMs: number;
+  /** Bumped to stop the running ask driver. */
+  #askSeq = 0;
+  /** Seq of the driver currently playing cues, if any. */
+  #askDriver: number | null = null;
+  /** Option that was current when the user started talking. */
+  #askAt: number | null = null;
 
   constructor(deps: AppControllerDeps) {
     this.#gw = deps.gateway;
@@ -161,6 +191,7 @@ export class AppController {
     this.#now = deps.now ?? (() => Date.now());
     this.#tickMs = deps.tickMs ?? 500;
     this.#progressUpdates = deps.progressUpdates ?? true;
+    this.#askGapMs = deps.askGapMs ?? DEFAULT_GAP_MS;
     this.#state = {
       mode: deps.initialMode ?? 'voice',
       connection: this.#gw.connection,
@@ -178,6 +209,7 @@ export class AppController {
       question: null,
       announcement: null,
       recapMode: false,
+      ask: null,
     };
     this.#unsubs.push(
       this.#gw.subscribe((e) => this.#onGateway(e)),
@@ -222,6 +254,7 @@ export class AppController {
   setMode(mode: Mode): void {
     if (mode === this.#state.mode) return;
     if (mode === 'text') {
+      this.#askEnd();
       this.#finishPlayback();
       this.#stopAnnouncement();
     }
@@ -259,7 +292,9 @@ export class AppController {
 
   /** Finish the current utterance now (the screen keeps the full text). */
   skip(): void {
+    const reply = this.#playingReply();
     this.#finishPlayback();
+    if (reply) this.#askBegin(reply);
   }
 
   /** Legacy name kept for callers that only want silence. */
@@ -331,7 +366,7 @@ export class AppController {
       if (cmd?.kind === 'done') {
         this.#book.end();
         this.#set({ recapMode: false });
-        void this.#announce('Okay, back to now.');
+        void this.#announce('Okay, back to now.').then((ok) => ok && this.#askKick());
         return 'command';
       }
       if (cmd?.kind === 'rewind') {
@@ -348,6 +383,14 @@ export class AppController {
     if (this.#gw.sessionState === 'running') {
       if (isStopCommand(text)) return this.abort() ? 'aborted' : 'ignored';
       return this.#gw.steer(text) ? 'steered' : 'ignored';
+    }
+    if (this.#ask && this.#state.question?.id === this.#ask.replyId) {
+      const at = this.#askAt ?? undefined;
+      this.#askAt = null;
+      if (isStopCommand(text)) this.#ask.flow.halt();
+      else this.#ask.flow.hear(text, at);
+      this.#askRestart();
+      return 'command';
     }
     const q = this.#state.question;
     if (q?.question) return this.answer(parseAnswer(text, q.question), via);
@@ -372,6 +415,7 @@ export class AppController {
   answer(answer: QuestionAnswer, via: InputVia): SubmitOutcome {
     const q = this.#state.question;
     if (!q || this.#gw.sessionState === 'running') return 'ignored';
+    this.#askEnd();
     this.#finishPlayback();
     this.#dispatch({ type: 'local_answer', turnId: q.turnId, answer, via });
     this.#set({ notice: null });
@@ -386,6 +430,86 @@ export class AppController {
     return this.#gw.abort();
   }
 
+  /** Tap the star on an option while the ask flow runs. */
+  toggleBookmark(index: number): void {
+    if (!this.#ask) return;
+    this.#ask.flow.toggleBookmark(index);
+    this.#askPublish();
+  }
+
+  // ---- ask flow ---------------------------------------------------------
+
+  #askBegin(reply: ReplyItem) {
+    if (this.#state.mode !== 'voice' || !this.#out.supported || !reply.question) return;
+    if (this.#state.question?.id !== reply.id || this.#ask?.replyId === reply.id) return;
+    this.#ask = { flow: new AskFlow(reply.question, { gapMs: this.#askGapMs }), replyId: reply.id };
+    this.#askAt = null;
+    this.#askPublish();
+    this.#askRestart();
+  }
+
+  #askEnd() {
+    if (!this.#ask) return;
+    this.#ask = null;
+    this.#askSeq++;
+    this.#askDriver = null;
+    this.#askAt = null;
+    this.#stopAnnouncement();
+    this.#set({ ask: null });
+    if (!this.#wantsMic()) this.#disarm();
+  }
+
+  #askPublish() {
+    this.#set({ ask: this.#ask ? { ...this.#ask.flow.snapshot(), replyId: this.#ask.replyId } : null });
+  }
+
+  /** Start a fresh driver from the flow's current position. */
+  #askRestart() {
+    this.#askSeq++;
+    this.#askDriver = null;
+    void this.#askDrive();
+  }
+
+  /** Resume if nothing is driving (after a false alarm, a recap, a missed utterance). */
+  #askKick() {
+    if (this.#ask && this.#askDriver === null && this.#ask.flow.phase !== 'done') void this.#askDrive();
+  }
+
+  /** Plays the flow's cues until it waits for the user, the user talks, or something else takes over. */
+  async #askDrive() {
+    const seq = this.#askSeq;
+    this.#askDriver = seq;
+    const live = () => seq === this.#askSeq && !!this.#ask;
+    try {
+      while (live()) {
+        if (this.#state.mic === 'listening') return; // the user is talking: their utterance restarts us
+        const cue = this.#ask!.flow.next();
+        this.#askPublish();
+        if (cue.kind === 'wait') {
+          if (this.#state.mic === 'off') this.#arm();
+          return;
+        }
+        if (cue.kind === 'send') {
+          this.answer(cue.answer, 'voice');
+          return;
+        }
+        if (cue.kind === 'say') {
+          if (!(await this.#announce(cue.text))) return; // cut off (barge-in, tap, recap)
+        } else {
+          if (this.#state.mic === 'off') this.#arm();
+          await new Promise((r) => setTimeout(r, cue.ms));
+        }
+      }
+    } finally {
+      if (this.#askDriver === seq) this.#askDriver = null;
+    }
+  }
+
+  /** The mic should stay open: something is playing, or the ask flow is listening for the user. */
+  #wantsMic(): boolean {
+    return this.#audible() || (!!this.#ask && this.#ask.flow.phase !== 'done');
+  }
+
   // ---- event handling ---------------------------------------------------
 
   #onGateway(e: GatewayEvent) {
@@ -394,6 +518,7 @@ export class AppController {
       return;
     }
     if (e.type === 'turn_start') {
+      this.#askEnd();
       this.#finishPlayback();
       this.#prompts.set(e.turnId, e.prompt);
     }
@@ -431,7 +556,7 @@ export class AppController {
         if (mic === 'armed') {
           // An utterance ended without real speech (echo / noise): stay armed while the reply plays.
           this.#set({ mic: 'off', partial: '' });
-          if (this.#audible() && !this.#state.playback?.paused && !this.#announcementPaused) this.#arm();
+          if (this.#wantsMic() && !this.#state.playback?.paused && !this.#announcementPaused) this.#arm();
           return;
         }
         const barged = this.#barged;
@@ -439,19 +564,21 @@ export class AppController {
         this.#set({ mic: 'off', partial: '' });
         const text = e.text.trim();
         if (!text || (barged && this.#isEcho(text))) {
+          this.#askAt = null;
           if (barged && this.#announcementPaused) {
             this.#announcementPaused = false; // false alarm: carry on
             this.#out.resume();
             this.#arm();
           } else if (barged && this.#state.playback?.paused) this.togglePause();
           else if (!barged) this.#set({ notice: "Didn't catch that." });
+          this.#askKick();
           return;
         }
         if (barged) {
           this.#finishPlayback();
           this.#stopAnnouncement();
           // "stop" over a reply means stop talking (and stop work, if any) — never a prompt.
-          if (isStopCommand(text)) {
+          if (isStopCommand(text) && !this.#ask) {
             if (this.#gw.sessionState === 'running') this.abort();
             return;
           }
@@ -486,12 +613,18 @@ export class AppController {
       this.#announcementPaused = true;
     }
     this.#barged = true;
+    if (this.#ask) this.#askAt = this.#ask.flow.snapshot().current;
     this.#set({ mic: 'listening', partial: text, notice: null });
   }
 
   #isEcho(text: string): boolean {
     // Commands and short option answers always count as the user, even if the agent just said those words.
     if (isStopCommand(text)) return false;
+    if (this.#ask) {
+      const short = text.trim().split(/\s+/).length <= 4;
+      const labels = this.#ask.flow.question.options.map((o) => o.label);
+      if (isAskControl(text) || (short && matchOption(text, labels) !== null)) return false;
+    }
     const reply = this.#playingReply();
     if (reply?.question && text.trim().split(/\s+/).length <= 4 && parseAnswer(text, reply.question).kind === 'option') return false;
     const p = this.#state.playback;
@@ -510,8 +643,8 @@ export class AppController {
    * only. Replaces any earlier announcement and the reply's playback (the user
    * asked for it, or nothing was playing). Barge-in applies as for replies.
    */
-  async #announce(text: string) {
-    if (this.#state.mode !== 'voice' || !this.#out.supported || !text.trim()) return;
+  async #announce(text: string): Promise<boolean> {
+    if (this.#state.mode !== 'voice' || !this.#out.supported || !text.trim()) return false;
     this.#finishPlayback();
     this.#stopAnnouncement();
     const seq = ++this.#announceSeq;
@@ -520,10 +653,11 @@ export class AppController {
     this.#set({ announcement: text });
     if (this.#state.mic === 'off') this.#arm();
     await this.#out.speak(text, { rate: this.#state.speed });
-    if (seq !== this.#announceSeq) return;
+    if (seq !== this.#announceSeq) return false;
     this.#announcementPaused = false;
     this.#set({ announcement: null });
-    if (!isSpeaking(this.#state)) this.#disarm();
+    if (!this.#wantsMic()) this.#disarm();
+    return true;
   }
 
   #stopAnnouncement() {
@@ -532,7 +666,7 @@ export class AppController {
     this.#announcementPaused = false;
     this.#out.cancel();
     this.#set({ announcement: null });
-    if (!isSpeaking(this.#state)) this.#disarm();
+    if (!this.#wantsMic()) this.#disarm();
   }
 
   #playingReply(): ReplyItem | null {
@@ -542,8 +676,10 @@ export class AppController {
   }
 
   async #speak(reply: ReplyItem) {
-    const text = playbackText(reply);
-    if (!this.#out.supported || !text.trim()) return;
+    // The ask flow reads the question itself, option by option, after the voice text.
+    const text = reply.question ? reply.voice : playbackText(reply);
+    if (!this.#out.supported) return;
+    if (!text.trim()) return this.#askBegin(reply);
     const seq = ++this.#speakSeq;
     this.#playedWords = splitWords(text);
     this.#set({ playback: { replyId: reply.id, spoken: -1, finished: false, paused: false } });
@@ -556,7 +692,10 @@ export class AppController {
         this.#set({ playback: { ...p, spoken: i } });
       },
     });
-    if (seq === this.#speakSeq) this.#endPlayback();
+    if (seq === this.#speakSeq) {
+      this.#endPlayback();
+      this.#askBegin(reply);
+    }
   }
 
   #finishPlayback() {
@@ -570,7 +709,7 @@ export class AppController {
   #endPlayback() {
     const p = this.#state.playback;
     if (p && !p.finished) this.#set({ playback: { ...p, finished: true, paused: false } });
-    this.#disarm();
+    if (!this.#wantsMic()) this.#disarm();
   }
 
   #fail(err: unknown) {
