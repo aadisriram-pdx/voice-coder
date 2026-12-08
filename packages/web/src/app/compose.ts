@@ -14,7 +14,7 @@
  *   ?mode=text     start in text mode
  *   ?peek=sheet    peek style: pulldown (default) | sheet | split (remembered)
  *   ?bargein=0     don't keep the mic open while replies play (e.g. heavy speaker echo)
- *   ?progress=0    no spoken "Working on…" / progress updates
+ *   ?progress=0    no spoken acknowledgement / progress updates
  */
 
 import { localShelfStore } from './shelf-store.ts';
@@ -106,7 +106,22 @@ export function composeApp(search: string, env: ComposeEnv): AppController {
         }
       : null;
 
+  const ackWriter =
+    env.host?.ack && code
+      ? async (prompt: string) => {
+          const r = await fetch(`${env.origin}/api/ack`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify({ prompt }),
+            signal: AbortSignal.timeout(3000),
+          });
+          if (!r.ok) throw new Error(`ack ${r.status}`);
+          return ((await r.json()) as { text: string }).text;
+        }
+      : null;
+
   const controller = new AppController({
+    ackWriter,
     recapSummarizer,
     gateway,
     speechIn,

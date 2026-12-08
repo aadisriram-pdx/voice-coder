@@ -1,7 +1,9 @@
 /**
  * ProgressLoop — keeps a listener informed while the agent works.
  *
- *   prompt sent to the agent    -> immediately "Working on <gist> now."
+ *   prompt sent to the agent    -> immediately an acknowledgement (ackFallback:
+ *                                  "On it — building a weather app."; the app
+ *                                  may replace it with a model-written one)
  *   every INTERVAL of silence   -> the newest update since the last thing said
  *                                  (tool call in plain words, or short narration),
  *                                  else "Continuing to work on this."
@@ -12,7 +14,7 @@
  * no timers of its own. An update is never said twice.
  */
 
-import { gist, spokenNarration, spokenTool } from './spoken.ts';
+import { ackFallback, spokenNarration, spokenTool } from './spoken.ts';
 
 export interface AgentEventLike {
   type: string;
@@ -44,7 +46,7 @@ export class ProgressLoop {
     this.#running = true;
     this.#pending = null;
     this.#lastSound = now;
-    return `Working on ${gist(prompt)} now.`;
+    return ackFallback(prompt);
   }
 
   onEvent(e: AgentEventLike): void {

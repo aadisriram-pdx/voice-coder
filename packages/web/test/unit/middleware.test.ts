@@ -12,7 +12,7 @@ import { MockGateway } from '../../src/gateway/mock-gateway.ts';
 import { FakeSpeechInput, FakeSpeechOutput } from '../../src/speech/fake-speech.ts';
 import { waitFor } from './helpers.ts';
 
-function setup(opts: { toolMs?: number; mode?: Mode; summarizer?: (r: RecapRequest) => Promise<string> } = {}) {
+function setup(opts: { toolMs?: number; mode?: Mode; summarizer?: (r: RecapRequest) => Promise<string>; ackWriter?: (p: string) => Promise<string> } = {}) {
   let now = 0;
   const gateway = new MockGateway({ stepMs: 0, toolMs: opts.toolMs ?? 0, connectMs: 0 });
   const speechIn = new FakeSpeechInput();
@@ -26,26 +26,52 @@ function setup(opts: { toolMs?: number; mode?: Mode; summarizer?: (r: RecapReque
     now: () => now,
     progressIntervalMs: 5000,
     recapSummarizer: opts.summarizer ?? null,
+    ackWriter: opts.ackWriter ?? null,
   });
   return { c, gateway, speechIn, speechOut, advance: (ms: number) => (now += ms) };
 }
 
 const idle = (c: AppController) => waitFor(() => c.getState().agent === 'idle' && !c.getState().announcement && c.getState().playback?.finished !== false);
 
-test('a prompt is acknowledged at once ("Working on … now."), before the agent replies', async () => {
+test('a prompt is acknowledged at once ("On it — fixing …"), before the agent replies', async () => {
   const { c, speechOut } = setup();
   await c.start();
   c.submit('Please fix the bash env leak', 'voice');
-  assert.equal(speechOut.spoken[0], 'Working on fix the bash env leak now.');
+  assert.equal(speechOut.spoken[0], 'On it — fixing the bash env leak.');
   await idle(c);
   assert.match(speechOut.spoken.at(-1)!, /updated the bash tool/, 'the reply follows');
+});
+
+test('the acknowledgement is the model\'s sentence when it arrives in time; built in when it is late or fails', async () => {
+  const fast = setup({ toolMs: 200, ackWriter: async (p) => (assert.equal(p, 'I want to build a weather app'), 'On it, starting your weather app now.') });
+  await fast.c.start();
+  fast.c.submit('I want to build a weather app', 'voice');
+  await waitFor(() => fast.speechOut.spoken.length > 0);
+  assert.equal(fast.speechOut.spoken[0], 'On it, starting your weather app now.');
+  fast.c.abort();
+
+  const failing = setup({ toolMs: 200, ackWriter: async () => Promise.reject(new Error('502')) });
+  await failing.c.start();
+  failing.c.submit('I want to build a weather app', 'voice');
+  await waitFor(() => failing.speechOut.spoken.length > 0);
+  assert.equal(failing.speechOut.spoken[0], 'On it — building a weather app.');
+  failing.c.abort();
+
+  // Slower than the reply: never talks over it.
+  const slow = setup({ ackWriter: () => new Promise((r) => setTimeout(() => r('On it, late.'), 300)) });
+  await slow.c.start();
+  slow.c.submit('run the tests', 'voice');
+  await idle(slow.c);
+  await new Promise((r) => setTimeout(r, 400));
+  assert.ok(!slow.speechOut.spoken.includes('On it, late.'));
+  assert.match(slow.speechOut.spoken.join(' '), /fifty one tests pass/);
 });
 
 test('after 5 s of silence while working: the newest update, else "continuing"; nothing once the reply is in', async () => {
   const { c, speechOut, advance } = setup({ toolMs: 60_000 });
   await c.start();
   c.submit('fix the bash env leak', 'voice');
-  await waitFor(() => !c.getState().announcement); // "Working on…" finished playing
+  await waitFor(() => !c.getState().announcement); // the acknowledgement finished playing
   await waitFor(() => c.getState().conversation.activity?.startsWith('Reading') === true);
   advance(4000);
   c.pulse();

@@ -5,6 +5,7 @@
  *   GET  /api/config           (auth) -> HostConfig
  *   GET  /api/deepgram/token   (auth) -> DeepgramToken   short-lived; the browser talks to Deepgram directly
  *   POST /api/recap            (auth) RecapRequest -> { text }
+ *   POST /api/ack              (auth) { prompt } -> { text }   instant "starting on it" sentence
  * Auth: `Authorization: Bearer <access code>`.
  */
 
@@ -13,8 +14,10 @@ export interface HostConfig {
   agentUrl: string;
   /** Deepgram tokens are available (speech runs on Deepgram in the browser). */
   deepgram: boolean;
-  /** Fast-model recap summaries are available. */
+  /** Model-written recap summaries are available. */
   recap: boolean;
+  /** Model-written instant acknowledgements are available. */
+  ack?: boolean;
 }
 
 export interface DeepgramToken {

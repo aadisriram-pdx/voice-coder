@@ -22,6 +22,37 @@ export function gist(text: string, maxWords = 8): string {
   return out ? out.charAt(0).toLowerCase() + out.slice(1) : 'that';
 }
 
+const WANT = /^(?:i (?:want|need|would like|'d like) (?:you )?to\s+|i want\s+|we (?:need|want|should) to\s+|help me\s+|let's\s+|lets\s+|time to\s+|now\s+)+/i;
+
+/** Imperative verb -> "-ing" ("build" -> "building", "fix" -> "fixing", "run" -> "running"). */
+function gerund(verb: string): string {
+  const v = verb.toLowerCase();
+  const irregular: Record<string, string> = { run: 'running', set: 'setting', get: 'getting', put: 'putting', plan: 'planning', ship: 'shipping', stop: 'stopping', debug: 'debugging', be: 'being', see: 'seeing', make: 'making', write: 'writing', use: 'using', move: 'moving', remove: 'removing', create: 'creating', update: 'updating', change: 'changing', merge: 'merging' };
+  if (irregular[v]) return irregular[v];
+  if (v.endsWith('ie')) return `${v.slice(0, -2)}ying`;
+  if (v.endsWith('e') && !v.endsWith('ee')) return `${v.slice(0, -1)}ing`;
+  return `${v}ing`;
+}
+
+const VERBS = /^(?:add|build|change|check|clean|create|debug|delete|deploy|design|document|explain|find|fix|implement|improve|investigate|look|make|merge|migrate|move|optimi[sz]e|plan|refactor|remove|rename|review|run|scaffold|set|ship|show|speed|split|start|test|try|update|upgrade|write|get|figure|put|use|wire|hook|port|convert|install)$/i;
+
+/**
+ * The instant acknowledgement when work starts, without a model: "On it —
+ * building a weather app." The user's phrasing is turned around ("I want to
+ * build an app that gives me X" -> "building an app that gives you X").
+ */
+export function ackFallback(prompt: string): string {
+  let t = prompt.trim().replace(FILLER, '').replace(WANT, '');
+  t = gist(t, 9);
+  if (!t || t === 'that') return 'On it.';
+  t = t.replace(/\bme\b/gi, 'you').replace(/\bmy\b/gi, 'your').replace(/\bI\b/g, 'you').replace(/\bmine\b/gi, 'yours');
+  t = t.replace(/(?:\s+(?:of|to|for|the|a|an|and|or|with|in|on|at|that|which|from|by))+$/i, '');
+  const [first = '', ...rest] = t.split(' ');
+  // Not a request we can rephrase ("the checkout tests are flaky"): don't parrot it.
+  if (!VERBS.test(first)) return 'On it — taking a look now.';
+  return `On it — ${[gerund(first), ...rest].join(' ')}.`;
+}
+
 /** Sentences of plain spoken text. */
 export function sentences(text: string): string[] {
   return (text.match(/[^.!?]+[.!?]+["')]*|[^.!?]+$/g) ?? []).map((s) => s.trim()).filter(Boolean);

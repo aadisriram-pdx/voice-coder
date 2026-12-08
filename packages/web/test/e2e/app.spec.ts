@@ -243,8 +243,8 @@ test('barge-in: talking over a reply pauses it and sends the new request, hands-
 test('progress: a prompt is acknowledged aloud at once, shown under the status', async ({ page }) => {
   await page.goto('/?gateway=mock&speech=fake&fast=1&mic=ptt');
   await say(page, 'please fix the bash env leak');
-  await expect(page.getByTestId('announcement')).toHaveText('Working on fix the bash env leak now.');
-  expect((await spoken(page))[0]).toBe('Working on fix the bash env leak now.');
+  await expect(page.getByTestId('announcement')).toHaveText('On it — fixing the bash env leak.');
+  expect((await spoken(page))[0]).toBe('On it — fixing the bash env leak.');
   await expect(phase(page)).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 });
 });
 

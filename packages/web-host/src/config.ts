@@ -20,6 +20,8 @@ export interface WebHostConfig {
   anthropicApiKey: string | null;
   recapModel: string;
   recapEffort: AnthropicEffort | null;
+  /** Fast model for the instant acknowledgement (no effort setting). */
+  ackModel: string;
 }
 
 export class ConfigError extends Error {
@@ -33,6 +35,7 @@ const HERE = fileURLToPath(new URL('.', import.meta.url));
 export const DEFAULT_WEB_DIST = resolve(HERE, '../../web/dist');
 export const DEFAULT_RECAP_MODEL = 'claude-sonnet-5-5';
 export const DEFAULT_RECAP_EFFORT: AnthropicEffort = 'medium';
+export const DEFAULT_ACK_MODEL = 'claude-haiku-5-5';
 export const MIN_TOKEN_LENGTH = 4;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { settingsPath?: string } = {}): WebHostConfig {
@@ -54,5 +57,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { setting
     anthropicApiKey: resolveApiKey({ env, ...settings })?.key ?? null,
     recapModel: env.RECAP_MODEL?.trim() || DEFAULT_RECAP_MODEL,
     recapEffort: recapEffort as AnthropicEffort | null,
+    ackModel: env.ACK_MODEL?.trim() || DEFAULT_ACK_MODEL,
   };
 }

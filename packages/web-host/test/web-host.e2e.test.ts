@@ -3,6 +3,7 @@
  * on), Deepgram token minting (injected minter), recap summaries (fake model),
  * static serving with SPA fallback, and graceful "off" states.
  */
+import { ACK_SYSTEM, createAckWriter } from '../src/ack.ts';
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
@@ -15,6 +16,8 @@ import { createRecapSummarizer, createWebHost, type WebHost } from '../src/index
 const CODE = 'host-access-code-0123456789';
 const auth = { Authorization: `Bearer ${CODE}` };
 const dirs: string[] = [];
+
+const ackSeen: string[] = [];
 
 async function start(opts: { deepgram?: boolean; recap?: boolean } = {}) {
   const dist = mkdtempSync(join(tmpdir(), 'vc-host-'));
@@ -36,6 +39,15 @@ async function start(opts: { deepgram?: boolean; recap?: boolean } = {}) {
     agentUrl: 'wss://agent.example.test',
     deepgramToken: opts.deepgram === false ? null : async () => ({ accessToken: `jwt-${++minted}`, expiresIn: 60 }),
     recap: opts.recap === false ? null : createRecapSummarizer(model),
+    ack:
+      opts.recap === false
+        ? null
+        : createAckWriter({
+            complete: async (req) => {
+              ackSeen.push(req.system);
+              return { content: [{ type: 'text', text: '"On it, starting your `weather` app now."' }], stopReason: 'end_turn' };
+            },
+          }),
   });
   await new Promise<void>((r) => host.server.listen(0, '127.0.0.1', r));
   return { host, origin: `http://127.0.0.1:${(host.server.address() as AddressInfo).port}` };
@@ -50,7 +62,7 @@ describe('web host', () => {
 
   it('config tells the client where the agent is and what is available; needs the access code', async () => {
     assert.equal((await fetch(`${s.origin}/api/config`)).status, 401);
-    assert.deepEqual(await (await fetch(`${s.origin}/api/config`, { headers: auth })).json(), { agentUrl: 'wss://agent.example.test', deepgram: true, recap: true });
+    assert.deepEqual(await (await fetch(`${s.origin}/api/config`, { headers: auth })).json(), { agentUrl: 'wss://agent.example.test', deepgram: true, recap: true, ack: true });
   });
 
   it('mints a fresh short-lived Deepgram token per request, never cached', async () => {
@@ -69,6 +81,15 @@ describe('web host', () => {
     assert.equal(bad.status, 400);
   });
 
+  it('ack: one short "starting on it" sentence from the fast model, cleaned for speech; needs the code', async () => {
+    const r = await fetch(`${s.origin}/api/ack`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: 'I want to build a weather app' }) });
+    assert.deepEqual(await r.json(), { text: 'On it, starting your weather app now.' });
+    assert.equal(ackSeen.at(-1), ACK_SYSTEM);
+    assert.match(ACK_SYSTEM, /never by repeating their phrasing/);
+    assert.equal((await fetch(`${s.origin}/api/ack`, { method: 'POST', headers: auth, body: '{"prompt":" "}' })).status, 400);
+    assert.equal((await fetch(`${s.origin}/api/ack`, { method: 'POST', body: '{"prompt":"x"}' })).status, 401);
+  });
+
   it('serves the app with SPA fallback and immutable hashed assets', async () => {
     assert.match(await (await fetch(`${s.origin}/anything`)).text(), /Voice Coder/);
     assert.equal((await fetch(`${s.origin}/assets/app-1.js`)).headers.get('cache-control'), 'public, max-age=31536000, immutable');
@@ -81,9 +102,10 @@ describe('web host without keys', () => {
   it('reports helpers off and answers 503, so the client falls back cleanly', async () => {
     const s = await start({ deepgram: false, recap: false });
     try {
-      assert.deepEqual(await (await fetch(`${s.origin}/api/config`, { headers: auth })).json(), { agentUrl: 'wss://agent.example.test', deepgram: false, recap: false });
+      assert.deepEqual(await (await fetch(`${s.origin}/api/config`, { headers: auth })).json(), { agentUrl: 'wss://agent.example.test', deepgram: false, recap: false, ack: false });
       assert.equal((await fetch(`${s.origin}/api/deepgram/token`, { headers: auth })).status, 503);
       assert.equal((await fetch(`${s.origin}/api/recap`, { method: 'POST', headers: auth, body: '{}' })).status, 503);
+      assert.equal((await fetch(`${s.origin}/api/ack`, { method: 'POST', headers: auth, body: '{"prompt":"x"}' })).status, 503);
     } finally {
       await s.host.close();
     }
