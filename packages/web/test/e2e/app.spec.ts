@@ -330,3 +330,21 @@ test('rewind: recap back to a turn, then the Rewind button; the transcript marks
   await page.getByTestId('to-text').click();
   await expect(page.getByTestId('note').last()).toContainText('Rewound');
 });
+
+test('mute: the button closes the mic for a while; replies still play; tap the orb or the button to unmute', async ({ page }) => {
+  await page.goto('/?gateway=mock&speech=fake&fast=1&progress=0');
+  const listening = () => page.evaluate(() => window.__vc!.speechIn.listening);
+  await page.getByTestId('orb').click();
+  await expect(page.getByTestId('status')).toHaveText('Listening');
+  await page.getByTestId('mute').click();
+  await expect(page.getByTestId('mute')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByTestId('status')).toHaveText('Muted');
+  await expect(page.getByTestId('orb-caption')).toHaveText('Muted · tap to unmute');
+  expect(await listening()).toBe(false);
+  await page.getByTestId('orb').click(); // unmute, conversation still on
+  await expect(page.getByTestId('orb-caption')).toHaveText('Mic on · tap to end');
+  await expect.poll(listening).toBe(true);
+  await page.getByTestId('mute').click();
+  await page.getByTestId('mute').click();
+  await expect(page.getByTestId('status')).toHaveText('Listening');
+});

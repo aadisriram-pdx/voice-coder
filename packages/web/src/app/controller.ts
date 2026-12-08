@@ -141,6 +141,8 @@ export interface AppState {
   micMode: MicMode;
   /** Open-mic conversation running: the mic stays on until the user ends it. */
   openMic: boolean;
+  /** Mute: the mic is off (no listening, no barge-in) until unmuted; the conversation and replies carry on. */
+  muted: boolean;
   /** This device's shelf, oldest first. */
   shelf: ShelfItem[];
 }
@@ -205,7 +207,9 @@ export const RECAP_WAIT_MS = 6000;
 export const ASK_REACTION_MS = 1500;
 
 const STOP_WORDS = /^(stop|cancel|abort|halt|never ?mind)[.!]?$/i;
-const MIC_OFF = /^(?:ok(?:ay)?[, ]+)?(?:stop listening|mic off|mute|end (?:the )?conversation|that'?s all(?: for now)?|goodbye|bye)[.!]?$/i;
+const MIC_OFF = /^(?:ok(?:ay)?[, ]+)?(?:stop listening|mic off|end (?:the )?conversation|that'?s all(?: for now)?|goodbye|bye)[.!]?$/i;
+/** Said to pause for a bit: the mic goes off until the Mute button (or the orb) is tapped. */
+const MUTE = /^(?:ok(?:ay)?[, ]+)?(?:mute(?: (?:the |my )?mic(?:rophone)?)?|pause (?:the |my )?mic(?:rophone)?)[.!]?$/i;
 
 export function isStopCommand(text: string): boolean {
   return STOP_WORDS.test(text.trim());
@@ -294,6 +298,7 @@ export class AppController {
       ask: null,
       micMode: deps.micMode ?? 'ptt',
       openMic: false,
+      muted: false,
       shelf: this.#shelfStore?.load() ?? [],
     };
     this.#unsubs.push(
@@ -393,6 +398,7 @@ export class AppController {
    *   speaking/paused -> pause/resume · listening -> send · otherwise -> listen
    */
   orbTap(): void {
+    if (this.#state.muted) return this.setMuted(false);
     if (this.#state.micMode === 'open' && this.#state.connection === 'connected') {
       if (!this.#state.openMic) return this.startOpenMic();
       if (isUserTalking(this.#state) && !this.#barged) return this.stopListening(); // send now
@@ -417,6 +423,31 @@ export class AppController {
   }
 
   // ---- microphone -------------------------------------------------------
+
+  /**
+   * Mute: stop prompting for a bit. The mic closes (no listening, no barge-in)
+   * and stays closed while replies and the agent carry on; unmuting picks up
+   * where the conversation was (open mic resumes listening).
+   */
+  setMuted(muted: boolean): void {
+    if (muted === this.#state.muted) return;
+    if (muted) {
+      if (this.#state.mic !== 'off') {
+        this.#in.cancel();
+        this.#barged = false;
+        this.#armedText = '';
+      }
+      this.#set({ muted: true, mic: 'off', partial: '', notice: null });
+      return;
+    }
+    this.#set({ muted: false });
+    if (this.#state.openMic) this.#ensureMic();
+    else if (this.#wantsMic()) this.#arm();
+  }
+
+  toggleMute(): void {
+    this.setMuted(!this.#state.muted);
+  }
 
   /** Open mic: start the conversation; the mic stays on until endOpenMic(). */
   startOpenMic(): void {
@@ -446,7 +477,7 @@ export class AppController {
 
   /** Open mic: keep a stream running — armed while something plays or the ask flow runs, else listening. */
   #ensureMic() {
-    if (!this.#state.openMic || this.#state.mode !== 'voice' || !this.#in.supported) return;
+    if (this.#state.muted || !this.#state.openMic || this.#state.mode !== 'voice' || !this.#in.supported) return;
     const mic = this.#state.mic;
     if (mic === 'off') {
       if (this.#wantsMic()) return this.#arm();
@@ -459,7 +490,7 @@ export class AppController {
   }
 
   startListening(): void {
-    if (this.#state.mic === 'listening') return;
+    if (this.#state.muted || this.#state.mic === 'listening') return;
     if (isSpeaking(this.#state)) this.#finishPlayback();
     this.#stopAnnouncement();
     if (this.#state.mic === 'armed') this.#in.cancel();
@@ -492,6 +523,10 @@ export class AppController {
     if (!text) return 'ignored';
     if (this.#state.openMic && MIC_OFF.test(text)) {
       this.endOpenMic();
+      return 'command';
+    }
+    if (via === 'voice' && MUTE.test(text)) {
+      this.setMuted(true);
       return 'command';
     }
     // Shelf before anything else: a thought for later must never steer the agent.
@@ -898,7 +933,7 @@ export class AppController {
 
   /** Mic open during playback, waiting for the user. */
   #arm() {
-    if (!this.#bargeIn || this.#state.mode !== 'voice' || !this.#in.supported) return;
+    if (this.#state.muted || !this.#bargeIn || this.#state.mode !== 'voice' || !this.#in.supported) return;
     // Open mic: the listening stream becomes the armed one (no reconnect), unless the user is mid-sentence.
     if (this.#state.mic === 'listening' && this.#state.openMic && !isUserTalking(this.#state) && !this.#barged) {
       this.#armedText = '';

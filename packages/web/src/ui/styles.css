@@ -297,3 +297,8 @@ a.pill-btn { text-decoration: none; display: inline-flex; align-items: center; }
   .demo-panel:not(.demo-ready) .demo-head { display: none; }
   .demo-panel .demo-steps { display: none; }
 }
+
+/* ---- mute ---------------------------------------------------------------- */
+.mute-btn { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.mute-btn i { font-size: 13px; }
+.mute-btn.on { background: var(--color-accent-800); color: var(--color-accent-100); border-color: transparent; }
