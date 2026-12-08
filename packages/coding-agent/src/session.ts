@@ -15,8 +15,10 @@ import type {
   ToolUseBlock,
   UserBlock,
 } from './model/types.ts';
-import { STEER_PREFIX, VOICE_REWRITE_SYSTEM_PROMPT, buildSystemPrompt } from './prompt.ts';
+import { InvalidHistoryError, cloneHistory, validateHistory } from './history.ts';
+import { STEER_PREFIX, VOICE_REWRITE_QUESTION_NOTE, VOICE_REWRITE_SYSTEM_PROMPT, buildSystemPrompt } from './prompt.ts';
 import { heuristicVoice, parseFinalMessage, toSpeakable, type DualResponse } from './response/dual.ts';
+import { parseQuestion, type AgentQuestion } from './response/question.ts';
 import { defaultTools } from './tools/index.ts';
 import { errorMessage, type AgentTool } from './tools/types.ts';
 
@@ -38,6 +40,11 @@ export interface AgentSessionOptions {
   voiceFallback?: 'rewrite' | 'heuristic';
   /** Injected clock for deterministic prompts in tests. */
   now?: () => Date;
+  /**
+   * Seed history, e.g. a checkpoint's messagesSnapshot() when forking.
+   * Validated (throws InvalidHistoryError) and deep-copied; the caller's array is never mutated.
+   */
+  initialMessages?: readonly Message[];
 }
 
 const CANNED: Record<Exclude<TurnStatus, 'completed'>, (detail: string) => DualResponse> = {
@@ -52,8 +59,15 @@ const CANNED: Record<Exclude<TurnStatus, 'completed'>, (detail: string) => DualR
   }),
 };
 
+type Final = {
+  kind: 'final';
+  response: DualResponse;
+  voiceSource: TurnResult['voiceSource'];
+  question?: AgentQuestion;
+  questionError?: string;
+};
 type Outcome =
-  | { kind: 'final'; response: DualResponse; voiceSource: TurnResult['voiceSource'] }
+  | Final
   | { kind: 'aborted' }
   | { kind: 'max_iterations' };
 
@@ -82,6 +96,11 @@ export class AgentSession {
     this.#schemas = tools.map((t) => t.schema);
     this.#maxIterations = options.maxIterations ?? 50;
     this.#voiceFallback = options.voiceFallback ?? 'rewrite';
+    if (options.initialMessages) {
+      const reason = validateHistory(options.initialMessages);
+      if (reason) throw new InvalidHistoryError(reason);
+      this.#messages = cloneHistory(options.initialMessages);
+    }
     this.#system = buildSystemPrompt({
       cwd: options.cwd,
       date: (options.now ?? (() => new Date()))(),
@@ -100,6 +119,11 @@ export class AgentSession {
   /** LLM-facing history (owned by the agent; middleware keeps its own transcript). */
   get messages(): readonly Message[] {
     return this.#messages;
+  }
+
+  /** Deep copy of the history, safe to store (e.g. in a checkpoint) and to pass as initialMessages. */
+  messagesSnapshot(): Message[] {
+    return cloneHistory(this.#messages);
   }
 
   subscribe(listener: AgentEventListener): () => void {
@@ -142,7 +166,15 @@ export class AgentSession {
       const outcome = await this.#run(turnId, trimmed, controller.signal, stats);
       result =
         outcome.kind === 'final'
-          ? { turnId, status: 'completed', response: outcome.response, voiceSource: outcome.voiceSource, ...stats }
+          ? {
+              turnId,
+              status: 'completed',
+              response: outcome.response,
+              voiceSource: outcome.voiceSource,
+              ...(outcome.question ? { question: outcome.question } : {}),
+              ...(outcome.questionError ? { questionError: outcome.questionError } : {}),
+              ...stats,
+            }
           : outcome.kind === 'aborted'
             ? { turnId, status: 'aborted', response: CANNED.aborted(''), voiceSource: 'canned', ...stats }
             : {
@@ -236,26 +268,35 @@ export class AgentSession {
     }
   }
 
-  async #finalize(raw: string, signal: AbortSignal): Promise<Outcome & { kind: 'final' }> {
+  async #finalize(raw: string, signal: AbortSignal): Promise<Final> {
     const parsed = parseFinalMessage(raw);
-    if (parsed.voice) return { kind: 'final', response: { text: parsed.text, voice: parsed.voice }, voiceSource: 'model' };
+    const q = parseQuestion(raw);
+    const extra =
+      q.kind === 'ok' ? { question: q.question } : q.kind === 'invalid' ? { questionError: q.reason } : {};
+    const final = (voice: string, voiceSource: Final['voiceSource']): Final => ({
+      kind: 'final',
+      response: { text: parsed.text, voice },
+      voiceSource,
+      ...extra,
+    });
+    if (parsed.voice) return final(parsed.voice, 'model');
 
     if (this.#voiceFallback === 'rewrite' && parsed.text) {
       try {
         const res = await this.#model.complete({
-          system: VOICE_REWRITE_SYSTEM_PROMPT,
+          system: q.kind === 'ok' ? `${VOICE_REWRITE_SYSTEM_PROMPT}\n${VOICE_REWRITE_QUESTION_NOTE}` : VOICE_REWRITE_SYSTEM_PROMPT,
           messages: [{ role: 'user', content: [{ type: 'text', text: parsed.text }] }],
           tools: [],
           maxTokens: 400,
           signal,
         });
         const voice = toSpeakable(joinText(res.content));
-        if (voice) return { kind: 'final', response: { text: parsed.text, voice }, voiceSource: 'rewrite' };
+        if (voice) return final(voice, 'rewrite');
       } catch {
         /* fall through to heuristic */
       }
     }
-    return { kind: 'final', response: { text: parsed.text, voice: heuristicVoice(parsed.text) }, voiceSource: 'heuristic' };
+    return final(heuristicVoice(parsed.text), 'heuristic');
   }
 
   #drainSteering(turnId: string): void {

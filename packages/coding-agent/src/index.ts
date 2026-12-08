@@ -14,6 +14,16 @@ export { ModelError } from './model/types.ts';
 export { defaultTools, readTool, writeTool, editTool, bashTool, defineTool } from './tools/index.ts';
 export type { AgentTool, ToolContext, ToolResult } from './tools/index.ts';
 export { parseFinalMessage, toSpeakable, heuristicVoice } from './response/dual.ts';
+export {
+  parseQuestion,
+  validateQuestion,
+  formatAnswer,
+  ANSWER_PREFIX,
+  MIN_OPTIONS,
+  MAX_OPTIONS,
+  type ParsedQuestion,
+} from './response/question.ts';
+export { validateHistory, cloneHistory, InvalidHistoryError } from './history.ts';
 export { buildSystemPrompt, STEER_PREFIX } from './prompt.ts';
 export {
   resolveApiKey,

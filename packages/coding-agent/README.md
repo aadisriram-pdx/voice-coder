@@ -17,6 +17,13 @@ result.response.text;  // show in app
 result.response.voice; // speak
 session.steer('actually, skip the docs'); // while running
 session.abort();                          // while running
+
+// Structured questions: answer with a normal prompt
+if (result.question) await session.prompt(formatAnswer(result.question, { kind: 'option', index: 0 }));
+
+// Checkpoint + fork: seed a new session from a stored history
+const cp = session.messagesSnapshot();
+const fork = new AgentSession({ cwd, model, initialMessages: cp }); // throws InvalidHistoryError if unsendable
 ```
 
 State machine: `idle → running → idle`.
@@ -30,6 +37,8 @@ State machine: `idle → running → idle`.
 | Dual response | The model's final message carries `<text_response>` and `<voice_response>` tags. If voice is missing, one extra no-tools rewrite call fills it, falling back to a heuristic. `toSpeakable()` always sanitizes voice. |
 | Steering | Queued text is injected before the next model call, prefixed `[User interjection…]`. Tool calls left in the current batch are skipped. A steer that arrives during the final model call reopens the turn. |
 | Abort | Kills the in-flight model fetch and the bash process group. Every `tool_use` still gets a `tool_result`, so history stays valid. |
+| Questions | Optional `<ask_user>` JSON section → `TurnResult.question` (`{ question, options[{label, description?, recommended}] }`, 2–6 options, ≤1 recommended). Invalid payload → `question` absent, `questionError` set. Never leaks into text or voice; voice is lead-in only. Answers go back via `formatAnswer()` (prefix `[Answer to your question]`). |
+| Seeding | `initialMessages` is validated (`validateHistory`) and deep-copied. `messagesSnapshot()` returns a deep copy, safe to store. Turn ids restart at `turn-1` per session; checkpoint keys belong to the middleware. |
 | Ownership | The agent owns only the LLM history (`session.messages`). Transcript, recap window and voice/text mode belong to the middleware. |
 
 ## Tools

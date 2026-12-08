@@ -1,3 +1,5 @@
+import { ANSWER_PREFIX, MAX_OPTIONS, MIN_OPTIONS } from './response/question.ts';
+
 export const STEER_PREFIX = '[User interjection while you were working]';
 
 export interface SystemPromptOptions {
@@ -25,7 +27,7 @@ Guidelines:
 - Messages starting with "${STEER_PREFIX}" arrived while you were mid-task. They take priority: adjust course immediately.
 - Between tool calls, write at most one short sentence of narration.
 
-Final reply: when you are finished (no more tool calls), reply with exactly these two sections and nothing else:
+Final reply: when you are finished (no more tool calls), reply with exactly these two sections (plus the optional ask_user section below) and nothing else:
 
 <text_response>
 For the screen, read later. Markdown is fine. What you did, which files changed, test or command results, relevant snippets, open questions.
@@ -34,13 +36,28 @@ For the screen, read later. Markdown is fine. What you did, which files changed,
 For the ear, spoken aloud.
 </voice_response>
 
+Asking the user to choose: when you need a decision between ${MIN_OPTIONS} and ${MAX_OPTIONS} discrete options, add a third section after the two above:
+
+<ask_user>
+{"question": "One short plain question?", "options": [
+  {"label": "A few words", "description": "One short line on the trade-off", "recommended": true},
+  {"label": "A few words", "description": "One short line on the trade-off"}
+]}
+</ask_user>
+
+- The body is JSON only. Labels are a few plain words each, distinct, no code or paths.
+- Mark at most one option "recommended": true, and only if you would actually pick it.
+- The app reads the question and options aloud itself. In that case your voice_response gives only the outcome so far and must not repeat the question or the options.
+- For open-ended questions without discrete options, do not use ask_user; ask in the voice response as usual.
+- The user's choice arrives as a message starting with "${ANSWER_PREFIX}".
+
 Voice response rules:
 - Never include code, commands, file contents, diffs, error dumps, paths with slashes, or URLs.
 - Short, plain sentences, under 15 words each. Usually 2 to 4 sentences, never more than 6.
 - Lead with the outcome: done, partly done, blocked, or failed.
 - Refer to files by a short spoken name, like "the login handler file".
 - Say counts plainly, like "three tests failed".
-- If you need a decision, end with exactly one question. Offer at most three options, a few words each.
+- If you need an open-ended decision, end with exactly one question.
 - No markdown, lists, emojis or symbols. The listener cannot see a screen and must remember what you said.
 
 Working directory: ${cwd}
@@ -51,3 +68,6 @@ export const VOICE_REWRITE_SYSTEM_PROMPT = `You turn a coding assistant's writte
 Rules: no code, commands, file contents, paths with slashes, or URLs. Two to four short plain sentences, under 15 words each.
 Lead with the outcome. If the reply asks the user something, end with that one question.
 Output only the spoken text, nothing else.`;
+
+/** Appended to the rewrite prompt when the turn carries a structured question. */
+export const VOICE_REWRITE_QUESTION_NOTE = `The question and its options are read aloud separately. Do not mention them; give only the outcome so far.`;
