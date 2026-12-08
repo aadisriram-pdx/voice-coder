@@ -25,7 +25,8 @@ export function VoiceView({ state, controller, lyricSize = 30 }: { state: AppSta
   const compact = state.peek && state.peekStyle === 'split';
   const fontSize = Math.round(lyricSize * (compact ? 0.72 : 1));
   const q = state.question?.question;
-  const showWait = phase === 'waiting' && !!q && !compact;
+  const ask = state.ask;
+  const showWait = !!q && !compact && (phase === 'waiting' || !!ask);
   const ringsOn = phase === 'listening' || phase === 'waiting' || phase === 'speaking';
   const running = state.agent === 'running';
 
@@ -73,18 +74,38 @@ export function VoiceView({ state, controller, lyricSize = 30 }: { state: AppSta
           <div className="wait-hint">
             <Icon name="ph-ear" />
             <span>
-              Say {q.options.map((_, i) => NUMBER_WORDS[i] ?? String(i + 1)).join(', ').replace(/, ([^,]*)$/, ' or $1')} — or tap
+              {ask?.phase === 'reading'
+                ? 'Say “bookmark” to save an option — or a number to choose'
+                : `Say ${q.options.map((_, i) => NUMBER_WORDS[i] ?? String(i + 1)).join(', ').replace(/, ([^,]*)$/, ' or $1')} — or tap`}
             </span>
           </div>
-          {q.options.map((o, i) => (
-            <button key={o.label} className="wait-option" data-testid="wait-option" data-n={i + 1} onClick={() => controller.answer({ kind: 'option', index: i }, 'tap')}>
-              <span className="wait-num">{i + 1}</span>
-              <span className="wait-text">
-                <span className="wait-label">{o.label}</span>
-                <span className="wait-sub">{[o.recommended ? 'Recommended' : '', o.description ?? ''].filter(Boolean).join(' · ')}</span>
-              </span>
-            </button>
-          ))}
+          {q.options.map((o, i) => {
+            const starred = !!ask?.bookmarks.includes(i);
+            const current = ask?.phase === 'reading' && ask.current === i;
+            return (
+              <div key={o.label} className="wait-row" data-current={current} data-bookmarked={starred}>
+                <button className="wait-option" data-testid="wait-option" data-n={i + 1} onClick={() => controller.answer({ kind: 'option', index: i }, 'tap')}>
+                  <span className="wait-num">{i + 1}</span>
+                  <span className="wait-text">
+                    <span className="wait-label">{o.label}</span>
+                    <span className="wait-sub">{[o.recommended ? 'Recommended' : '', o.description ?? ''].filter(Boolean).join(' · ')}</span>
+                  </span>
+                </button>
+                {ask && (
+                  <button
+                    className="wait-star"
+                    data-testid="bookmark"
+                    data-n={i + 1}
+                    aria-pressed={starred}
+                    aria-label={starred ? `Remove bookmark from option ${i + 1}` : `Bookmark option ${i + 1}`}
+                    onClick={() => controller.toggleBookmark(i)}
+                  >
+                    <Icon name="ph-star" fill={starred} />
+                  </button>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
 

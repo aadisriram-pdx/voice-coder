@@ -45,20 +45,21 @@ test('?code= in the link unlocks once and is removed from the address bar', asyn
   expect(page.url()).not.toContain('code=');
 });
 
-test('voice: the real agent asks a question, answered by saying "two"', async ({ page }) => {
-  await unlock(page, '?speech=fake&progress=0');
+test('voice: the real agent asks a question; the ask flow reads it; "two" is read back, then sent', async ({ page }) => {
+  await unlock(page, '?speech=fake&progress=0&gap=200');
   await say(page, 'the checkout tests are flaky');
   const view = page.getByTestId('voice-view');
   await expect(view).toHaveAttribute('data-phase', 'working');
   await expect(page.locator('[data-testid=karaoke-line][data-kind=tool]').first()).toContainText('Reading README.md');
   await expect(view).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 });
   await page.evaluate(() => window.__vc!.speechOut.finish());
-  await expect(view).toHaveAttribute('data-phase', 'waiting');
   await expect(page.getByTestId('wait-option')).toHaveCount(3);
+  await expect.poll(() => page.evaluate(() => window.__vc!.speechOut.spoken.at(-1))).toMatch(/^Option one:/);
   await say(page, 'two');
-  await expect(view).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 });
+  await expect.poll(() => page.evaluate(() => window.__vc!.speechOut.spoken.at(-1))).toMatch(/^Going with option two, Retry the confirm click\./);
+  await expect.poll(() => page.evaluate(() => window.__vc!.speechOut.spoken.at(-1)), { timeout: 10_000 }).toBe('Okay, going with Retry the confirm click.');
   const spoken = await page.evaluate(() => window.__vc!.speechOut.spoken);
-  expect(spoken.at(-1)).toBe('Okay, going with Retry the confirm click.');
+  expect(spoken).toContain('Option one: Wait for the Stripe ready event. Recommended. Deterministic.');
 });
 
 test('recap is answered on the client, instantly, from this session only', async ({ page, browser }) => {

@@ -66,7 +66,16 @@ test('orb pauses and resumes, skip finishes, speed cycles', async ({ page }) => 
   expect(await page.evaluate(() => window.__vc!.speechOut.rates)).toEqual([1.25]);
 });
 
-test('question: read aloud with options, answered by saying "two", recorded on the card', async ({ page }) => {
+/** Talk while the mic is armed (the ask flow keeps it open between options). */
+async function talk(page: Page, text: string) {
+  await page.evaluate((t) => {
+    window.__vc!.speechIn.say(t);
+    window.__vc!.speechIn.stop();
+  }, text);
+}
+const lastSpoken = async (page: Page) => (await spoken(page)).at(-1) ?? '';
+
+test('ask flow: options read one by one, "bookmark" stars them, review, choose by voice', async ({ page }) => {
   await page.goto(APP);
   await say(page, 'the checkout tests are flaky');
   await expect(phase(page)).toHaveAttribute('data-phase', 'speaking');
@@ -74,30 +83,46 @@ test('question: read aloud with options, answered by saying "two", recorded on t
   await expect(page.locator('[data-testid=karaoke-line][data-kind=code]')).toContainText('On screen · not read aloud');
   await finishSpeech(page);
 
-  await expect(phase(page)).toHaveAttribute('data-phase', 'waiting');
-  expect((await spoken(page))[0]).toMatch(/How should I fix the race\? One: Wait for the Stripe ready event, recommended\./);
-  expect((await spoken(page))[0]).not.toContain('await page.click');
-  await expect(page.getByTestId('wait-option')).toHaveCount(3);
+  // Question on its own, then option one with the panel tracking it.
+  await expect.poll(() => lastSpoken(page)).toBe('How should I fix the race? Three options.');
+  await expect(page.getByTestId('wait-panel')).toContainText('Say “bookmark” to save an option');
+  await expect.poll(() => lastSpoken(page)).toMatch(/^Option one: Wait for the Stripe ready event\. Recommended\./);
+  await expect(page.locator('.wait-row[data-current=true] [data-testid=wait-option]')).toHaveAttribute('data-n', '1');
+  expect((await spoken(page)).join(' ')).not.toContain('await page.click');
+
+  await talk(page, 'bookmark');
+  await expect(page.locator('[data-testid=bookmark][data-n="1"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect.poll(() => lastSpoken(page)).toMatch(/^Option two:/);
+  await page.locator('[data-testid=bookmark][data-n="3"]').click(); // a tap works too
+  await expect.poll(() => lastSpoken(page), { timeout: 10_000 }).toBe('Which one? Say its number.');
+  const all = await spoken(page);
+  expect(all.slice(all.indexOf('You bookmarked two options.')).map((t) => t.split(':')[0])).toEqual([
+    'You bookmarked two options.',
+    'Option one',
+    'Option three',
+    'Which one? Say its number.',
+  ]);
   await expect(page.getByTestId('wait-panel')).toContainText('Say one, two or three — or tap');
 
-  await say(page, 'two');
+  await talk(page, 'three');
+  await expect.poll(() => lastSpoken(page)).toMatch(/^Going with option three, Mock Stripe in e2e\. Say no to change\.$/);
+  await expect(phase(page)).toHaveAttribute('data-phase', 'working', { timeout: 10_000 });
   await expect(page.getByTestId('wait-panel')).toHaveCount(0);
-  await expect(page.locator('[data-testid=karaoke-line][data-kind=you]').last()).toContainText('Two. Retry the confirm click.');
-  await expect(phase(page)).toHaveAttribute('data-phase', 'speaking');
+  await expect(page.locator('[data-testid=karaoke-line][data-kind=you]').last()).toContainText('Three. Mock Stripe in e2e.');
 
   await page.getByTestId('peek-toggle').click();
   const card = page.getByTestId('question-card');
   await expect(card).toHaveAttribute('data-answered', 'true');
   await expect(card.getByTestId('answer-meta')).toHaveText('Answered by voice');
-  await expect(card.locator('[data-testid=option][data-n="2"]')).toHaveClass(/chosen/);
-  await expect(page.getByTestId('msg-reply').last()).toContainText('Retry the confirm click');
+  await expect(card.locator('[data-testid=option][data-n="3"]')).toHaveClass(/chosen/);
 });
 
-test('question answered by tapping a big option button', async ({ page }) => {
+test('ask flow: a tap on an option answers at once', async ({ page }) => {
   await page.goto(APP);
   await say(page, 'the checkout tests are flaky');
   await expect(phase(page)).toHaveAttribute('data-phase', 'speaking');
   await finishSpeech(page);
+  await expect.poll(() => lastSpoken(page)).toMatch(/^Option one:/);
   await page.locator('[data-testid=wait-option][data-n="1"]').click();
   await expect(phase(page)).toHaveAttribute('data-phase', 'working');
   await page.getByTestId('to-text').click();

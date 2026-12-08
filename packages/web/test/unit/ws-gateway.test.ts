@@ -108,12 +108,12 @@ describe('WebSocketGateway', () => {
 
   it('drives the real AppController end to end (text in, question, typed answer)', async () => {
     const gw = gateway();
-    const c = new AppController({ gateway: gw, speechIn: new FakeSpeechInput(), speechOut: new FakeSpeechOutput(0), initialMode: 'voice', progressUpdates: false });
+    const c = new AppController({ gateway: gw, speechIn: new FakeSpeechInput(), speechOut: new FakeSpeechOutput(0), initialMode: 'voice', progressUpdates: false, askGapMs: 5 });
     await c.start();
     c.submit('the checkout tests are flaky', 'text');
     await waitFor(() => voicePhase(c.getState()) === 'waiting', 8000);
     assert.equal(c.getState().workspaceLabel, 'demo-workspace', 'label arrives with the server hello');
-    assert.equal(c.submit('one', 'voice'), 'answered');
+    assert.equal(c.submit('one', 'voice'), 'command', 'the ask flow reads the choice back first');
     await waitFor(() => c.getState().agent === 'idle' && /Wait for the Stripe ready event/.test(c.getState().conversation.lastResult?.response.text ?? ''), 8000);
     c.dispose();
   });
