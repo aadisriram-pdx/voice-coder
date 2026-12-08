@@ -1,0 +1,22 @@
+{
+  "name": "@voice-coder/repo-rules",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Deploy rules for the repo (no hardcoded secrets, dynamic port binding, no local DBs in prod) and the checker that enforces them.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "check": "node src/cli.ts ../.."
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  }
+}
