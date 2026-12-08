@@ -1,0 +1,206 @@
+/**
+ * Browser e2e: real UI + MockGateway (fast) + fake speech exposed on window.__vc.
+ * Speech is the only thing faked — every click goes through the real components.
+ */
+import { expect, test, type Page } from '@playwright/test';
+
+const APP = '/?speech=fake&fast=1';
+
+async function say(page: Page, text: string) {
+  await page.getByTestId('orb').click(); // tap = start listening
+  await page.evaluate((t) => window.__vc!.speechIn.say(t), text);
+  await page.getByTestId('orb').click(); // tap again = send
+}
+
+const spoken = (page: Page) => page.evaluate(() => window.__vc!.speechOut.spoken);
+const finishSpeech = (page: Page) => page.evaluate(() => window.__vc!.speechOut.finish());
+const phase = (page: Page) => page.getByTestId('voice-view');
+
+test('renders inside a 390x844 phone screen next to the stage copy', async ({ page }) => {
+  await page.goto(APP);
+  const screen = (await page.getByTestId('phone-screen').boundingBox())!;
+  expect(screen).toMatchObject({ width: 390, height: 844 });
+  const app = (await page.getByTestId('app').boundingBox())!;
+  expect(app.x).toBeGreaterThanOrEqual(screen.x);
+  expect(app.x + app.width).toBeLessThanOrEqual(screen.x + screen.width);
+  expect(app.y + app.height).toBeLessThanOrEqual(screen.y + screen.height);
+  await expect(page.getByTestId('connection')).toHaveText('Connected');
+  // Nocturne tokens are applied (dark ground).
+  const bg = await page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--color-bg').trim());
+  expect(bg).toBe('#161826');
+});
+
+test('voice loop: talk, agent works, karaoke follows the spoken words', async ({ page }) => {
+  await page.goto(APP);
+  await expect(phase(page)).toHaveAttribute('data-phase', 'idle');
+  await page.getByTestId('orb').click();
+  await expect(phase(page)).toHaveAttribute('data-phase', 'listening');
+  await page.evaluate(() => window.__vc!.speechIn.say('run the tests'));
+  await expect(page.getByTestId('status')).toHaveText('“run the tests”');
+  await page.getByTestId('orb').click();
+
+  await expect(phase(page)).toHaveAttribute('data-phase', 'working');
+  await expect(page.locator('[data-testid=karaoke-line][data-kind=tool][data-state=active]')).toContainText('Running npm test');
+  await expect(phase(page)).toHaveAttribute('data-phase', 'speaking');
+  expect(await spoken(page)).toEqual([expect.stringContaining('fifty one tests pass')]);
+
+  // Mid-utterance there is exactly one active sentence, with unspoken words dimmed.
+  const active = page.locator('[data-testid=karaoke-line][data-kind=sentence][data-state=active]');
+  await expect(active).toHaveCount(1);
+  await expect(phase(page)).toHaveAttribute('data-phase', 'idle');
+  await expect(active).toContainText('Nothing is failing.');
+  await expect(active.locator('.unlit')).toHaveCount(0);
+});
+
+test('orb pauses and resumes, skip finishes, speed cycles', async ({ page }) => {
+  await page.goto(APP);
+  await page.getByTestId('speed').click();
+  await expect(page.getByTestId('speed')).toHaveText('1.25×');
+  await say(page, 'fix the bash env leak');
+  await expect(phase(page)).toHaveAttribute('data-phase', 'speaking');
+  await page.getByTestId('orb').click();
+  await expect(phase(page)).toHaveAttribute('data-phase', 'paused');
+  expect(await page.evaluate(() => window.__vc!.speechOut.paused)).toBe(true);
+  await page.getByTestId('orb').click();
+  await expect(phase(page)).toHaveAttribute('data-phase', 'speaking');
+  await page.getByTestId('skip').click();
+  await expect(phase(page)).toHaveAttribute('data-phase', 'idle');
+  expect(await page.evaluate(() => window.__vc!.speechOut.rates)).toEqual([1.25]);
+});
+
+test('question: read aloud with options, answered by saying "two", recorded on the card', async ({ page }) => {
+  await page.goto(APP);
+  await say(page, 'the checkout tests are flaky');
+  await expect(phase(page)).toHaveAttribute('data-phase', 'speaking');
+  // Code from the text reply is on screen but flagged as not read aloud.
+  await expect(page.locator('[data-testid=karaoke-line][data-kind=code]')).toContainText('On screen · not read aloud');
+  await finishSpeech(page);
+
+  await expect(phase(page)).toHaveAttribute('data-phase', 'waiting');
+  expect((await spoken(page))[0]).toMatch(/How should I fix the race\? One: Wait for the Stripe ready event, recommended\./);
+  expect((await spoken(page))[0]).not.toContain('await page.click');
+  await expect(page.getByTestId('wait-option')).toHaveCount(3);
+  await expect(page.getByTestId('wait-panel')).toContainText('Say one, two or three — or tap');
+
+  await say(page, 'two');
+  await expect(page.getByTestId('wait-panel')).toHaveCount(0);
+  await expect(page.locator('[data-testid=karaoke-line][data-kind=you]').last()).toContainText('Two. Retry the confirm click.');
+  await expect(phase(page)).toHaveAttribute('data-phase', 'speaking');
+
+  await page.getByTestId('peek-toggle').click();
+  const card = page.getByTestId('question-card');
+  await expect(card).toHaveAttribute('data-answered', 'true');
+  await expect(card.getByTestId('answer-meta')).toHaveText('Answered by voice');
+  await expect(card.locator('[data-testid=option][data-n="2"]')).toHaveClass(/chosen/);
+  await expect(page.getByTestId('msg-reply').last()).toContainText('Retry the confirm click');
+});
+
+test('question answered by tapping a big option button', async ({ page }) => {
+  await page.goto(APP);
+  await say(page, 'the checkout tests are flaky');
+  await expect(phase(page)).toHaveAttribute('data-phase', 'speaking');
+  await finishSpeech(page);
+  await page.locator('[data-testid=wait-option][data-n="1"]').click();
+  await expect(phase(page)).toHaveAttribute('data-phase', 'working');
+  await page.getByTestId('to-text').click();
+  await expect(page.getByTestId('answer-meta')).toHaveText('Answered by tap');
+  await expect(page.getByTestId('msg-reply').last()).toContainText('20/20 passed');
+});
+
+for (const style of ['pulldown', 'sheet', 'split'] as const) {
+  test(`peek (${style}) shows the full transcript while audio keeps playing`, async ({ page }) => {
+    await page.goto(`${APP}&peek=${style}`);
+    await say(page, 'run the tests');
+    await expect(phase(page)).toHaveAttribute('data-phase', 'speaking');
+    await page.getByTestId('peek-toggle').click();
+    await expect(page.getByTestId('app')).toHaveAttribute('data-peek', style);
+    const layer = page.getByTestId('transcript-layer');
+    await expect(layer).toHaveAttribute('data-open', 'true');
+    await expect(page.getByTestId('speaking-badge')).toBeVisible();
+    await expect(page.getByTestId('msg-reply').locator('strong')).toHaveText('51 tests pass');
+    expect(await page.evaluate(() => window.__vc!.speechOut.cancelled)).toBe(0);
+    await expect(page.getByTestId('mini-player')).toHaveCount(style === 'split' ? 0 : 1);
+    // Split keeps the karaoke live and clickable above the sheet.
+    await expect(page.getByTestId('orb')).toBeVisible();
+    await page.getByTestId('peek-close').click();
+    await expect(layer).toHaveAttribute('data-open', 'false');
+  });
+}
+
+test('stage picker switches the peek style and opens it', async ({ page }) => {
+  await page.goto(APP);
+  await page.getByTestId('peek-style-sheet').click();
+  await expect(page.getByTestId('app')).toHaveAttribute('data-peek', 'sheet');
+  await expect(page.getByTestId('peek-style-sheet')).toHaveAttribute('aria-pressed', 'true');
+});
+
+test('steer by voice while working; stop by voice and by button', async ({ page }) => {
+  await page.goto(APP);
+  await say(page, 'fix the bash env leak');
+  await expect(phase(page)).toHaveAttribute('data-phase', 'working');
+  await say(page, 'use an allowlist instead');
+  await expect(phase(page)).toHaveAttribute('data-phase', 'speaking');
+  expect((await spoken(page))[0]).toMatch(/changed course/);
+  await page.getByTestId('peek-toggle').click();
+  await expect(page.getByTestId('msg-steer')).toHaveAttribute('data-status', 'applied');
+  await expect(page.locator('[data-testid=tool][data-status=skipped]').first()).toBeVisible();
+  await page.getByTestId('peek-close').click();
+
+  await say(page, 'fix the bash env leak');
+  await expect(page.getByTestId('stop')).toBeVisible();
+  await say(page, 'stop');
+  await expect.poll(async () => (await spoken(page)).at(-1)).toBe('Okay, stopped.');
+  await finishSpeech(page);
+  await say(page, 'fix the bash env leak');
+  await page.getByTestId('stop').click();
+  await expect.poll(async () => (await spoken(page)).filter((s) => s === 'Okay, stopped.').length).toBe(2);
+});
+
+test('text mode: send, tools, markdown + code card, answer by number, never speaks', async ({ page }) => {
+  await page.goto(`${APP}&mode=text`);
+  await expect(page.getByTestId('app')).toHaveAttribute('data-mode', 'text');
+  const input = page.getByTestId('composer-input');
+  await input.fill('the checkout tests are flaky');
+  await input.press('Enter');
+  await expect(page.getByTestId('msg-user')).toContainText('the checkout tests are flaky');
+  await expect(page.getByTestId('activity')).toBeVisible();
+  const reply = page.getByTestId('msg-reply');
+  await expect(reply.locator('strong')).toHaveText('2 failed');
+  await expect(reply.locator('.code-card')).toContainText('e2e/checkout.spec.ts:88');
+
+  const tool = page.locator('[data-testid=tool][data-name=bash]');
+  await expect(tool).toHaveAttribute('data-status', 'error');
+  await tool.getByRole('button').click();
+  await expect(tool.locator('pre')).toContainText('3 passed, 2 failed');
+
+  await expect(input).toHaveAttribute('placeholder', 'Type a number or your own answer');
+  await input.fill('3');
+  await input.press('Enter');
+  await expect(page.getByTestId('answer-meta')).toHaveText('Answered by text');
+  await expect(page.getByTestId('msg-reply').last()).toContainText('Mock Stripe in e2e');
+  expect(await spoken(page)).toEqual([]);
+});
+
+test('text mode: typing while running steers; switching back to voice', async ({ page }) => {
+  await page.goto(`${APP}&mode=text`);
+  const input = page.getByTestId('composer-input');
+  await input.fill('fix the bash env leak');
+  await input.press('Enter');
+  const layer = page.getByTestId('transcript-layer');
+  await expect(layer.getByTestId('stop')).toBeVisible();
+  await expect(page.getByTestId('voice-view')).toHaveAttribute('inert', '');
+  await input.fill('only touch the tests');
+  await expect(page.getByTestId('send')).toHaveAttribute('aria-label', 'Steer');
+  await input.press('Enter');
+  await expect(page.getByTestId('msg-steer')).toHaveAttribute('data-status', 'applied');
+  await expect(page.getByTestId('msg-user')).toHaveCount(1);
+  await page.getByTestId('to-voice').click();
+  await expect(page.getByTestId('app')).toHaveAttribute('data-mode', 'voice');
+});
+
+test('empty utterance shows a prompt to retry', async ({ page }) => {
+  await page.goto(APP);
+  await page.getByTestId('orb').click();
+  await page.getByTestId('orb').click();
+  await expect(page.getByTestId('notice')).toHaveText("Didn't catch that.");
+});

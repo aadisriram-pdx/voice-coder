@@ -1,0 +1,182 @@
+/**
+ * AppController end-to-end without a browser: real MockGateway, fake speech.
+ * Covers the voice loop (talk -> prompt -> speak with word progress), pause /
+ * skip / speed, steering, voice abort, barge-in, questions answered by voice,
+ * tap and text, peek, and text mode.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { AppController, isStopCommand, voicePhase, type Mode } from '../../src/app/controller.ts';
+import { playbackText } from '../../src/conversation/conversation.ts';
+import { MockGateway } from '../../src/gateway/mock-gateway.ts';
+import { FakeSpeechInput, FakeSpeechOutput } from '../../src/speech/fake-speech.ts';
+import { splitWords } from '../../src/speech/types.ts';
+import { nextEvent, record, waitFor } from './helpers.ts';
+
+async function setup(opts: { mode?: Mode; toolMs?: number; wordMs?: number } = {}) {
+  const gateway = new MockGateway({ stepMs: 0, toolMs: opts.toolMs ?? 0, connectMs: 0 });
+  const speechIn = new FakeSpeechInput();
+  const speechOut = new FakeSpeechOutput(opts.wordMs ?? 0);
+  const c = new AppController({ gateway, speechIn, speechOut, initialMode: opts.mode ?? 'voice' });
+  await c.start();
+  return { c, gateway, speechIn, speechOut };
+}
+
+function utter(c: AppController, speechIn: FakeSpeechInput, text: string) {
+  c.startListening();
+  speechIn.say(text);
+  c.stopListening();
+}
+
+const phase = (c: AppController) => voicePhase(c.getState());
+
+test('voice turn: utterance prompts the agent, reply voice is spoken word by word', async () => {
+  const { c, speechIn, speechOut } = await setup();
+  c.startListening();
+  assert.equal(phase(c), 'listening');
+  speechIn.say('run the tests');
+  assert.equal(c.getState().partial, 'run the tests');
+  c.stopListening();
+  assert.equal(c.getState().agent, 'running');
+
+  await waitFor(() => speechOut.spoken.length === 1 && c.getState().playback?.finished === true);
+  assert.match(speechOut.spoken[0]!, /fifty one tests pass/);
+  const p = c.getState().playback!;
+  assert.equal(p.spoken, splitWords(speechOut.spoken[0]!).length - 1, 'every word was reported');
+  assert.equal(phase(c), 'idle');
+  const items = c.getState().conversation.items;
+  assert.equal(items[0]?.kind === 'user' && items[0].via, 'voice');
+  assert.equal(items.at(-1)?.id, p.replyId);
+});
+
+test('orb pauses and resumes playback; skip finishes it; speed sets the TTS rate', async () => {
+  const { c, speechOut } = await setup({ wordMs: 20 });
+  c.cycleSpeed();
+  assert.equal(c.getState().speed, 1.25);
+  c.submit('run the tests', 'text');
+  await waitFor(() => phase(c) === 'speaking' && c.getState().playback!.spoken >= 1);
+  assert.deepEqual(speechOut.rates, [1.25]);
+
+  c.orbTap();
+  assert.equal(phase(c), 'paused');
+  assert.ok(speechOut.paused);
+  const held = c.getState().playback!.spoken;
+  await new Promise((r) => setTimeout(r, 80));
+  assert.equal(c.getState().playback!.spoken, held, 'no progress while paused');
+
+  c.orbTap();
+  assert.equal(phase(c), 'speaking');
+  await waitFor(() => c.getState().playback!.spoken > held);
+
+  c.skip();
+  assert.equal(c.getState().playback?.finished, true);
+  assert.equal(speechOut.cancelled, 1);
+  assert.equal(phase(c), 'idle');
+});
+
+test('speaking while the agent runs steers it', async () => {
+  const { c, gateway, speechIn } = await setup({ toolMs: 30 });
+  c.submit('fix the bash env leak', 'text');
+  await nextEvent(gateway, 'tool_start');
+  assert.equal(phase(c), 'working');
+  utter(c, speechIn, 'use an allowlist instead');
+  await waitFor(() => c.getState().agent === 'idle');
+  const items = c.getState().conversation.items;
+  assert.ok(items.some((i) => i.kind === 'steer' && i.text === 'use an allowlist instead' && i.status === 'applied'));
+  assert.equal(items.filter((i) => i.kind === 'user').length, 1, 'steer is not a new prompt');
+});
+
+test('saying "stop" while running aborts the turn', async () => {
+  const { c, gateway, speechIn, speechOut } = await setup({ toolMs: 50 });
+  c.submit('fix the bash env leak', 'text');
+  await nextEvent(gateway, 'tool_start');
+  utter(c, speechIn, 'Stop.');
+  await waitFor(() => c.getState().agent === 'idle');
+  assert.equal(c.getState().conversation.lastResult?.status, 'aborted');
+  await waitFor(() => speechOut.spoken.length === 1);
+  assert.equal(speechOut.spoken[0], 'Okay, stopped.');
+});
+
+test('talking while the reply is being spoken cuts playback (barge-in)', async () => {
+  const { c, speechOut } = await setup({ wordMs: 1000 });
+  c.submit('run the tests', 'text');
+  await waitFor(() => phase(c) === 'speaking');
+  c.orbTap(); // pauses — the orb does not barge in while speaking
+  c.startListening(); // the mic does
+  assert.equal(c.getState().playback?.finished, true);
+  assert.equal(speechOut.cancelled, 1);
+  c.cancelListening();
+});
+
+test('question by voice: options are read after the voice text, "two" answers option 2', async () => {
+  const { c, gateway, speechIn, speechOut } = await setup();
+  c.submit('the checkout tests are flaky', 'text');
+  await waitFor(() => phase(c) === 'waiting');
+  const reply = c.getState().question!;
+  assert.equal(speechOut.spoken[0], playbackText(reply));
+  assert.match(speechOut.spoken[0]!, /One: Wait for the Stripe ready event, recommended\. Two: Retry the confirm click\./);
+
+  const rec = record(gateway);
+  utter(c, speechIn, 'Two.');
+  assert.equal(c.getState().question, null, 'answer closes the question immediately');
+  await waitFor(() => c.getState().agent === 'idle' && c.getState().playback?.finished === true && speechOut.spoken.length === 2);
+  const start = rec.events.find((e) => e.type === 'turn_start');
+  assert.ok(start?.type === 'turn_start');
+  assert.match(start.prompt, /option 2: Retry the confirm click$/);
+  const answered = c.getState().conversation.items.find((i) => i.kind === 'reply' && i.id === reply.id);
+  assert.deepEqual(answered?.kind === 'reply' && answered.answered, { answer: { kind: 'option', index: 1 }, via: 'voice' });
+  assert.ok(!c.getState().conversation.items.some((i) => i.kind === 'user' && /Two/.test(i.text)), 'answers are not separate prompts');
+  assert.ok(rec.types().includes('turn_end'));
+});
+
+test('question by tap and by free text', async () => {
+  const tap = await setup();
+  tap.c.submit('the checkout tests are flaky', 'text');
+  await waitFor(() => phase(tap.c) === 'waiting');
+  assert.equal(tap.c.answer({ kind: 'option', index: 0 }, 'tap'), 'answered');
+  assert.equal(tap.c.answer({ kind: 'option', index: 0 }, 'tap'), 'ignored', 'no double answers');
+  await waitFor(() => tap.c.getState().agent === 'idle' && tap.c.getState().conversation.lastResult?.response.text.includes('Wait for the Stripe ready event') === true);
+
+  const text = await setup({ mode: 'text' });
+  text.c.submit('the checkout tests are flaky', 'text');
+  await waitFor(() => text.c.getState().question !== null);
+  assert.equal(text.c.submit('bump the timeout instead', 'text'), 'answered');
+  await waitFor(() => text.c.getState().agent === 'idle' && /bump the timeout/.test(text.c.getState().conversation.lastResult?.response.text ?? ''));
+  assert.equal(text.speechOut.spoken.length, 0, 'text mode never speaks');
+});
+
+test('peek keeps audio playing; text mode stops it', async () => {
+  const { c, speechOut } = await setup({ wordMs: 1000 });
+  c.submit('run the tests', 'text');
+  await waitFor(() => phase(c) === 'speaking');
+  c.togglePeek();
+  assert.equal(c.getState().peek, true);
+  assert.equal(phase(c), 'speaking');
+  assert.equal(speechOut.cancelled, 0);
+  c.setPeekStyle('split', false);
+  assert.equal(c.getState().peekStyle, 'split');
+  c.setMode('text');
+  assert.equal(c.getState().peek, false);
+  assert.equal(c.getState().playback?.finished, true);
+  assert.equal(speechOut.cancelled, 1);
+  c.togglePeek();
+  assert.equal(c.getState().peek, false, 'no peek in text mode');
+});
+
+test('empty utterance and mic errors surface a notice and do not prompt', async () => {
+  const { c, speechIn } = await setup();
+  utter(c, speechIn, '   ');
+  assert.equal(c.getState().notice, "Didn't catch that.");
+  assert.equal(c.getState().agent, 'idle');
+
+  c.startListening();
+  speechIn.fail('Microphone permission denied.');
+  assert.equal(c.getState().mic, 'off');
+  assert.equal(c.getState().notice, 'Microphone permission denied.');
+  assert.equal(c.getState().conversation.items.length, 0);
+});
+
+test('isStopCommand only matches whole stop phrases', () => {
+  for (const s of ['stop', 'Stop.', 'cancel', 'never mind', 'abort!']) assert.ok(isStopCommand(s), s);
+  for (const s of ['stop using var', 'cancel the subscription logic']) assert.ok(!isStopCommand(s), s);
+});
