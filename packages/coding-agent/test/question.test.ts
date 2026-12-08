@@ -124,6 +124,11 @@ describe('AgentSession questions e2e', () => {
     assert.match(session.systemPrompt, /<ask_user>/);
     assert.match(session.systemPrompt, /must not repeat the question or the options/);
     assert.ok(session.systemPrompt.includes(ANSWER_PREFIX));
+    // Voice-first: options are the default way to ask; one decision at a time, scoping included.
+    assert.match(session.systemPrompt, /ask_user is the default way to ask anything/);
+    assert.match(session.systemPrompt, /One decision per question/);
+    assert.match(session.systemPrompt, /Scoping or clarifying a request/);
+    assert.doesNotMatch(session.systemPrompt, /For open-ended questions without discrete options, do not use ask_user/);
   });
 
   it('surfaces a question on TurnResult and round-trips the answer', async () => {
