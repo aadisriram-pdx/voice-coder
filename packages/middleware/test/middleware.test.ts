@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { ackFallback, CONTINUING, gist, parseCommand, ProgressLoop, RecapBook, spokenNarration, spokenTool, type RecapRequest, type TurnRecord } from '../src/index.ts';
+import { ackFallback, CONTINUING, gist, parseCommand, ProgressLoop, RecapBook, spokenNarration, spokenTool, type ProgressRequest, type RecapRequest, type TurnRecord } from '../src/index.ts';
 
 const turn = (n: number, prompt: string, voice: string, status: TurnRecord['status'] = 'completed'): TurnRecord => ({ turnId: `turn-${n}`, prompt, voice, status });
 
@@ -62,18 +62,57 @@ describe('spoken helpers', () => {
 });
 
 describe('ProgressLoop', () => {
-  it('announces at once, then the newest update after each 5 s of silence, else "continuing"', () => {
+  it('announces at once, then after each 5 s of silence: what got done since the last update — never "continuing"', () => {
     const p = new ProgressLoop();
     assert.equal(p.onPrompt('Please fix the flaky checkout tests.', 0), 'On it — fixing the flaky checkout tests.');
     assert.equal(p.tick(4999, true), null, 'not yet 5 s');
     p.onEvent({ type: 'tool_start', name: 'read', args: { path: 'e2e/checkout.spec.ts' } });
+    p.onEvent({ type: 'tool_start', name: 'read', args: { path: 'src/stripe.ts' } });
+    p.onEvent({ type: 'tool_start', name: 'edit', args: { path: 'e2e/checkout.spec.ts' } });
     p.onEvent({ type: 'tool_start', name: 'bash', args: { command: 'pnpm test checkout' } });
-    assert.equal(p.tick(5000, true), 'Running the tests.', 'only the newest update');
-    assert.equal(p.tick(9000, true), null);
-    assert.equal(p.tick(10_000, true), CONTINUING, 'nothing new: continuing');
+    assert.equal(p.tick(5000, true), "So far I've read two files, edited the checkout spec file and run the tests.");
+    p.onEvent({ type: 'tool_start', name: 'write', args: { path: 'src/PlayerList.tsx' } });
+    assert.equal(p.tick(10_000, true), "Since then I've created the player list file.");
+    assert.equal(p.tick(15_000, true), CONTINUING, 'nothing new and early: short');
+    assert.equal(p.tick(70_000, true), 'Still on it, about a minute in.');
+    assert.equal(p.tick(200_000, true), 'Still on it, about three minutes in.');
   });
 
-  it('silence is measured from the last sound, and turn_end stops it', () => {
+  it('the agent\'s own note is said when it reads well aloud; notes quoting commands are not', () => {
+    const p = new ProgressLoop();
+    p.onPrompt('add search', 0);
+    p.onEvent({ type: 'tool_start', name: 'read', args: { path: 'index.html' } });
+    p.onEvent({ type: 'assistant_text', text: 'The search box already exists, so I will improve how it matches names.' });
+    assert.equal(p.tick(5000, true), 'The search box already exists, so I will improve how it matches names.');
+    p.onEvent({ type: 'assistant_text', text: 'Let me run npm test now.' });
+    p.onEvent({ type: 'tool_start', name: 'bash', args: { command: 'npm test' } });
+    assert.equal(p.tick(10_000, true), "Since then I've run the tests.");
+  });
+
+  it('a model-written update is requested 2.5 s early and used when ready; a failing writer falls back', async () => {
+    const asked: ProgressRequest[] = [];
+    const p = new ProgressLoop({ writer: async (req) => (asked.push(req), 'I found the matches list and I am adding a filter for followed players.') });
+    p.onPrompt('show only my players', 0);
+    p.onEvent({ type: 'tool_start', name: 'read', args: { path: 'src/matches.js' } });
+    p.onEvent({ type: 'assistant_text', text: 'Matches are grouped by day in matches.js.' });
+    assert.equal(p.tick(2000, true), null);
+    assert.equal(asked.length, 0, 'not yet');
+    assert.equal(p.tick(2600, true), null);
+    assert.equal(asked.length, 1, 'asked ahead of time');
+    assert.deepEqual(asked[0], { prompt: 'show only my players', recent: ['Read matches.js', 'Note: Matches are grouped by day in matches.js.'], said: [], elapsedS: 3 });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(p.tick(5000, true), 'I found the matches list and I am adding a filter for followed players.');
+    assert.equal(p.tick(10_000, true), CONTINUING, 'never said twice');
+
+    const failing = new ProgressLoop({ writer: () => Promise.reject(new Error('502')) });
+    failing.onPrompt('x', 0);
+    failing.onEvent({ type: 'tool_start', name: 'read', args: { path: 'a.js' } });
+    failing.tick(3000, true);
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(failing.tick(5000, true), "So far I've read one file.");
+  });
+
+  it('silence is measured from the last sound, a steer is acknowledged, and turn_end stops it', () => {
     const p = new ProgressLoop({ intervalMs: 5000 });
     p.onPrompt('build it', 0);
     assert.equal(p.tick(4000, false), null, 'something audible resets the clock');
@@ -113,11 +152,12 @@ describe('RecapBook', () => {
     four().forEach((t) => b.record(t));
     b.start();
     assert.equal(b.rewindTarget, null, 'the window recap is about now: nothing to rewind to');
+    const target = () => b.rewindTarget as { turnId: string | null } | null;
     assert.match(b.step().text, /^Before that, you asked me to fix the flaky checkout test\. I fixed the race in checkout\. It passed twenty times\. Say recap to go further back, rewind to go back to here, or done\.$/);
-    assert.equal(b.rewindTarget?.turnId, 'turn-3', 'rewind keeps the turn being heard about');
+    assert.equal(target()?.turnId, 'turn-3', 'rewind keeps the turn being heard about');
     b.step();
     assert.match(b.step().text, /^Before that, you asked me to add a login page\./);
-    assert.equal(b.rewindTarget?.turnId, 'turn-1');
+    assert.equal(target()?.turnId, 'turn-1');
     assert.match(b.step().text, /start of the session\. Say rewind to go back to the very beginning/);
     assert.deepEqual(b.rewindTarget, { turnId: null, turn: null });
     assert.match(b.step().text, /start of the session\. Say done/);

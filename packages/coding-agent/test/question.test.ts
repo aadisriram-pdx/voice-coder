@@ -136,6 +136,7 @@ describe('AgentSession questions e2e', () => {
     assert.match(session.systemPrompt, /Scoping or clarifying a request/);
     // Commands are never read out: narration and voice describe them in ≤ 8 words.
     assert.match(session.systemPrompt, /never quote a shell command/);
+    assert.match(session.systemPrompt, /narration about what you found or decided/);
     assert.match(session.systemPrompt, /Never read out a command you ran; if it matters, describe it in eight words or fewer/);
     assert.doesNotMatch(session.systemPrompt, /For open-ended questions without discrete options, do not use ask_user/);
   });
