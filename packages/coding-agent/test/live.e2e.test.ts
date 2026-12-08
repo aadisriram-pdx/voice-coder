@@ -12,9 +12,29 @@ import { assertSpeakable, assertValidHistory } from './harness/assertions.ts';
 import { createWorkspace } from './harness/workspace.ts';
 
 const live = process.env.VC_LIVE === '1';
-const apiKey = live ? resolveApiKey()?.key : undefined;
+const resolved = live ? resolveApiKey() : null;
+const apiKey = resolved?.key;
+const modelOpts = {
+  ...(process.env.AGENT_MODEL ? { model: process.env.AGENT_MODEL } : {}),
+  ...(isAnthropicEffort(process.env.AGENT_EFFORT) ? { effort: process.env.AGENT_EFFORT } : {}),
+};
 
 describe('live model', { skip: (!live && 'run via npm run test:live') || (!apiKey && 'no API key configured') }, () => {
+  it('key works: one minimal completion', { timeout: 30_000 }, async () => {
+    console.log(`  key source: ${resolved?.source}`); // source only, never the key
+    const client = createAnthropicClient({ apiKey: apiKey!, ...modelOpts });
+    const res = await client.complete({
+      system: 'Reply with exactly the word: pong',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'ping' }] }],
+      tools: [],
+      maxTokens: 64,
+    });
+    const text = res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('');
+    console.log(`  reply: ${JSON.stringify(text)} usage: ${JSON.stringify(res.usage)}`);
+    assert.equal(res.stopReason, 'end_turn');
+    assert.match(text, /pong/i);
+  });
+
   it('fixes a bug with real tools and returns a speakable voice response', { timeout: 180_000 }, async () => {
     const ws = await createWorkspace({
       'package.json': '{"type":"module"}\n',
@@ -24,7 +44,7 @@ describe('live model', { skip: (!live && 'run via npm run test:live') || (!apiKe
     try {
       const session = new AgentSession({
         cwd: ws.dir,
-        model: createAnthropicClient({ apiKey: apiKey!, ...(process.env.AGENT_MODEL ? { model: process.env.AGENT_MODEL } : {}), ...(isAnthropicEffort(process.env.AGENT_EFFORT) ? { effort: process.env.AGENT_EFFORT } : {}) }),
+        model: createAnthropicClient({ apiKey: apiKey!, ...modelOpts }),
         maxIterations: 15,
       });
       session.subscribe((e) => {
