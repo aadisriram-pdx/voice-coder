@@ -3,6 +3,20 @@ import { asObject, defineTool, optionalPositiveNumber, requireString } from './t
 import { MAX_BYTES, MAX_LINES, splitLines, truncateTail } from './util.ts';
 
 export const DEFAULT_BASH_TIMEOUT_SEC = 120;
+
+/** Env names that hold secrets of the host process; never passed to agent commands. */
+const SECRET_ENV_NAME = /(^|_)(API_?KEY|KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|PRIVATE_KEY|DATABASE_URL|REDIS_URL|AUTH)($|_)/i;
+
+/**
+ * The child env for agent commands: the host env minus anything that looks
+ * like a secret (ANT_API_KEY, DEEPGRAM_API_KEY, APP_ACCESS_TOKEN, …). The agent
+ * runs user-directed shell commands, so a plain `env` must not leak keys.
+ */
+export function scrubEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(env)) if (!SECRET_ENV_NAME.test(k)) out[k] = v;
+  return out;
+}
 /** Bound memory for chatty commands; tail truncation only needs the end anyway. */
 const MAX_BUFFERED_BYTES = MAX_BYTES * 20;
 
@@ -45,7 +59,7 @@ export const bashTool = defineTool({
         cwd: ctx.cwd,
         detached: true,
         stdio: ['ignore', 'pipe', 'pipe'],
-        env: process.env,
+        env: scrubEnv(process.env),
       });
 
       const chunks: Buffer[] = [];

@@ -91,6 +91,23 @@ describe('edit', () => {
 });
 
 describe('bash', () => {
+  it('does not pass secret env vars to commands', async () => {
+    const names = ['ANT_API_KEY', 'ANTHROPIC_API_KEY', 'DEEPGRAM_API_KEY', 'APP_ACCESS_TOKEN', 'GITHUB_TOKEN', 'DB_PASSWORD', 'DATABASE_URL'];
+    const saved = names.map((n) => [n, process.env[n]] as const);
+    for (const n of names) process.env[n] = `fake-${n}`;
+    process.env.VC_PLAIN_SETTING = 'visible';
+    try {
+      const r = await bashTool.run({ command: 'env' }, ctx);
+      assert.equal(r.isError, false);
+      for (const n of names) assert.doesNotMatch(r.output, new RegExp(`fake-${n}`), n);
+      assert.match(r.output, /VC_PLAIN_SETTING=visible/);
+      assert.match(r.output, /PATH=/);
+    } finally {
+      for (const [n, v] of saved) v === undefined ? delete process.env[n] : (process.env[n] = v);
+      delete process.env.VC_PLAIN_SETTING;
+    }
+  });
+
   it('runs in cwd and captures stdout and stderr', async () => {
     const r = await bashTool.run({ command: 'pwd; echo out; echo err 1>&2' }, ctx);
     assert.equal(r.isError, false);

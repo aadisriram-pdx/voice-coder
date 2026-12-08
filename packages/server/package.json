@@ -1,0 +1,27 @@
+{
+  "name": "@voice-coder/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Voice Coder app server: serves the web app, runs the coding agent and middleware in-process, exposes the agent over a WebSocket gateway, and proxies Deepgram speech.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=../../.env src/main.ts",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/**/*.test.ts\""
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "@voice-coder/coding-agent": "0.1.0",
+    "ws": "^8.18.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "@types/ws": "^8.5.12",
+    "typescript": "^5.8.0"
+  }
+}

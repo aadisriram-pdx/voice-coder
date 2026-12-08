@@ -1,0 +1,59 @@
+/**
+ * Server configuration, all from the environment (repo rule 1). Locally the
+ * start script loads a git-ignored `.env` at the repo root; on Railway the
+ * same names are service variables. See `.env.example`.
+ */
+
+import { basename, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { resolveApiKey } from '@voice-coder/coding-agent';
+
+export interface ServerConfig {
+  port: number;
+  /** Shared access code. The server runs shell commands, so it never runs open. */
+  accessToken: string;
+  anthropicApiKey: string;
+  /** Speech endpoints answer 503 without it. */
+  deepgramApiKey: string | null;
+  /** Directory the coding agent works in. */
+  workspaceDir: string;
+  workspaceLabel: string;
+  /** Built web app (packages/web/dist). */
+  webDist: string;
+}
+
+export class ConfigError extends Error {
+  constructor(problems: string[]) {
+    super(`Server configuration is incomplete:\n${problems.map((p) => `  - ${p}`).join('\n')}\nSee .env.example.`);
+    this.name = 'ConfigError';
+  }
+}
+
+const HERE = fileURLToPath(new URL('.', import.meta.url));
+export const DEFAULT_WEB_DIST = resolve(HERE, '../../web/dist');
+/** Repo-root ./workspace (git-ignored) unless WORKSPACE_DIR points at a real project. */
+export const DEFAULT_WORKSPACE = resolve(HERE, '../../../workspace');
+export const MIN_TOKEN_LENGTH = 16;
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { settingsPath?: string } = {}): ServerConfig {
+  const problems: string[] = [];
+  const accessToken = env.APP_ACCESS_TOKEN?.trim() ?? '';
+  if (accessToken.length < MIN_TOKEN_LENGTH) problems.push(`APP_ACCESS_TOKEN must be set to at least ${MIN_TOKEN_LENGTH} characters (e.g. \`openssl rand -hex 16\`).`);
+  if (!/^[\x21-\x7e]*$/.test(accessToken)) problems.push('APP_ACCESS_TOKEN must be printable ASCII without spaces.');
+
+  const key = resolveApiKey({ env, ...(opts.settingsPath ? { settingsPath: opts.settingsPath } : {}) });
+  if (!key) problems.push('ANT_API_KEY (or ANTHROPIC_API_KEY) must be set.');
+
+  if (problems.length) throw new ConfigError(problems);
+
+  const workspaceDir = resolve(env.WORKSPACE_DIR?.trim() || DEFAULT_WORKSPACE);
+  return {
+    port: Number(env.PORT) || 8787,
+    accessToken,
+    anthropicApiKey: key!.key,
+    deepgramApiKey: env.DEEPGRAM_API_KEY?.trim() || null,
+    workspaceDir,
+    workspaceLabel: env.WORKSPACE_LABEL?.trim() || basename(workspaceDir),
+    webDist: env.WEB_DIST?.trim() ? resolve(env.WEB_DIST) : DEFAULT_WEB_DIST,
+  };
+}

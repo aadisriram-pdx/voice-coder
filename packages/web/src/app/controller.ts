@@ -9,18 +9,22 @@
  *   idle                     -> prompt(text)
  *
  * Voice loop (mode === 'voice'):
- *   tap orb -> listening -> tap again (or release) -> utterance routed as above
+ *   tap orb -> listening -> Deepgram endpointing ends the utterance (or tap again /
+ *   release) -> utterance routed as above
  *   turn_end -> speak voice text (+ the question and its options), with word
  *               progress driving the karaoke view
  *   orb while speaking pauses/resumes; Skip finishes the utterance
- *   talking while speaking cuts playback (barge-in)
+ *   barge-in (the user always wins): while a reply plays the mic is armed; the
+ *   first speech that is not the agent's own echo pauses playback and becomes a
+ *   normal utterance (routed as above). Nothing real said -> playback resumes.
  *
  * Peek shows the transcript over voice mode without touching playback.
  * Text mode never speaks.
  */
 
 import type { AgentGateway, ConnectionState, GatewayEvent, QuestionAnswer, SessionState } from '../gateway/types.ts';
-import type { SpeechInput, SpeechInputEvent, SpeechOutput } from '../speech/types.ts';
+import { splitWords, type SpeechInput, type SpeechInputEvent, type SpeechOutput } from '../speech/types.ts';
+import { isLikelyEcho, recentlyPlayed } from './barge-in.ts';
 import {
   conversationReducer,
   initialConversation,
@@ -35,7 +39,8 @@ import {
 import type { Playback } from '../conversation/karaoke.ts';
 
 export type Mode = 'voice' | 'text';
-export type MicState = 'off' | 'listening';
+/** armed = open during playback, waiting for the user to barge in. */
+export type MicState = 'off' | 'armed' | 'listening';
 export type PeekStyle = 'pulldown' | 'sheet' | 'split';
 export const PEEK_STYLES: readonly PeekStyle[] = ['pulldown', 'sheet', 'split'];
 export const SPEEDS = [1, 1.25, 1.5] as const;
@@ -87,6 +92,8 @@ export interface AppControllerDeps {
   speechOut: SpeechOutput;
   initialMode?: Mode;
   peekStyle?: PeekStyle;
+  /** Keep the mic armed while replies play so the user can interrupt (default true). */
+  bargeIn?: boolean;
 }
 
 const STOP_WORDS = /^(stop|cancel|abort|halt|never ?mind)[.!]?$/i;
@@ -105,11 +112,17 @@ export class AppController {
   #listeners = new Set<() => void>();
   #unsubs: Array<() => void> = [];
   #speakSeq = 0;
+  #bargeIn: boolean;
+  /** Words of the utterance being played, for the echo guard. */
+  #playedWords: string[] = [];
+  /** The current listening session started as a barge-in (playback is paused under it). */
+  #barged = false;
 
   constructor(deps: AppControllerDeps) {
     this.#gw = deps.gateway;
     this.#in = deps.speechIn;
     this.#out = deps.speechOut;
+    this.#bargeIn = deps.bargeIn ?? true;
     this.#state = {
       mode: deps.initialMode ?? 'voice',
       connection: this.#gw.connection,
@@ -145,6 +158,7 @@ export class AppController {
 
   dispose(): void {
     this.#unsubs.forEach((u) => u());
+    this.#gw.dispose();
     this.#in.cancel();
     this.#out.cancel();
   }
@@ -221,6 +235,8 @@ export class AppController {
   startListening(): void {
     if (this.#state.mic === 'listening') return;
     if (isSpeaking(this.#state)) this.#finishPlayback();
+    if (this.#state.mic === 'armed') this.#in.cancel();
+    this.#barged = false;
     this.#set({ mic: 'listening', partial: '', notice: null });
     this.#in.start();
   }
@@ -237,6 +253,7 @@ export class AppController {
 
   cancelListening(): void {
     this.#in.cancel();
+    this.#barged = false;
     this.#set({ mic: 'off', partial: '' });
   }
 
@@ -282,7 +299,7 @@ export class AppController {
 
   #onGateway(e: GatewayEvent) {
     if (e.type === 'connection') {
-      this.#set({ connection: e.state });
+      this.#set({ connection: e.state, workspaceLabel: this.#gw.workspaceLabel, agent: this.#gw.sessionState });
       return;
     }
     if (e.type === 'turn_start') this.#finishPlayback();
@@ -295,29 +312,96 @@ export class AppController {
   }
 
   #onSpeech(e: SpeechInputEvent) {
+    const mic = this.#state.mic;
     switch (e.type) {
       case 'partial':
+        if (mic === 'armed') {
+          if (this.#isEcho(e.text)) return;
+          this.#bargeInNow(e.text);
+          return;
+        }
         this.#set({ partial: e.text });
         return;
       case 'error':
+        this.#barged = false;
         this.#set({ mic: 'off', partial: '', notice: e.message });
         return;
       case 'done': {
-        this.#set({ mic: 'off', partial: '' });
-        if (!e.text.trim()) {
-          this.#set({ notice: "Didn't catch that." });
+        if (mic === 'armed') {
+          // An utterance ended without real speech (echo / noise): stay armed while the reply plays.
+          this.#set({ mic: 'off', partial: '' });
+          if (isSpeaking(this.#state) && !this.#state.playback?.paused) this.#arm();
           return;
         }
-        this.submit(e.text, 'voice');
+        const barged = this.#barged;
+        this.#barged = false;
+        this.#set({ mic: 'off', partial: '' });
+        const text = e.text.trim();
+        if (!text || (barged && this.#isEcho(text))) {
+          if (barged && this.#state.playback?.paused) this.togglePause(); // false alarm: carry on
+          else if (!barged) this.#set({ notice: "Didn't catch that." });
+          return;
+        }
+        if (barged) {
+          this.#finishPlayback();
+          // "stop" over a reply means stop talking (and stop work, if any) — never a prompt.
+          if (isStopCommand(text)) {
+            if (this.#gw.sessionState === 'running') this.abort();
+            return;
+          }
+        }
+        this.submit(text, 'voice');
       }
     }
+  }
+
+  /** Mic open during playback, waiting for the user. */
+  #arm() {
+    if (!this.#bargeIn || this.#state.mode !== 'voice' || this.#state.mic !== 'off' || !this.#in.supported) return;
+    this.#barged = false;
+    this.#set({ mic: 'armed', partial: '' });
+    this.#in.start();
+  }
+
+  #disarm() {
+    if (this.#state.mic !== 'armed') return;
+    this.#in.cancel();
+    this.#set({ mic: 'off', partial: '' });
+  }
+
+  /** The user started talking over the reply: pause it and listen to them. */
+  #bargeInNow(text: string) {
+    const p = this.#state.playback;
+    if (p && !p.finished && !p.paused) {
+      this.#out.pause();
+      this.#set({ playback: { ...p, paused: true } });
+    }
+    this.#barged = true;
+    this.#set({ mic: 'listening', partial: text, notice: null });
+  }
+
+  #isEcho(text: string): boolean {
+    // Commands and short option answers always count as the user, even if the agent just said those words.
+    if (isStopCommand(text)) return false;
+    const reply = this.#playingReply();
+    if (reply?.question && text.trim().split(/\s+/).length <= 4 && parseAnswer(text, reply.question).kind === 'option') return false;
+    const p = this.#state.playback;
+    return isLikelyEcho(text, recentlyPlayed(this.#playedWords, p?.spoken ?? -1));
+  }
+
+  #playingReply(): ReplyItem | null {
+    const id = this.#state.playback?.replyId;
+    const it = id ? this.#state.conversation.items.find((i) => i.id === id) : undefined;
+    return it?.kind === 'reply' ? it : null;
   }
 
   async #speak(reply: ReplyItem) {
     const text = playbackText(reply);
     if (!this.#out.supported || !text.trim()) return;
     const seq = ++this.#speakSeq;
+    this.#playedWords = splitWords(text);
     this.#set({ playback: { replyId: reply.id, spoken: -1, finished: false, paused: false } });
+    this.#arm();
     await this.#out.speak(text, {
       rate: this.#state.speed,
       onWord: (i) => {
@@ -340,6 +424,7 @@ export class AppController {
   #endPlayback() {
     const p = this.#state.playback;
     if (p && !p.finished) this.#set({ playback: { ...p, finished: true, paused: false } });
+    this.#disarm();
   }
 
   #fail(err: unknown) {

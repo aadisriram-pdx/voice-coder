@@ -1,0 +1,43 @@
+/**
+ * Entry point: `npm start -w @voice-coder/server` (or `npm run app` at the
+ * repo root, which builds the web app first). Reads config from the env —
+ * locally from the git-ignored repo-root .env — and listens on $PORT, 0.0.0.0.
+ */
+import { mkdirSync } from 'node:fs';
+import { AgentSession, createAnthropicClient, isAnthropicEffort } from '@voice-coder/coding-agent';
+import { ConfigError, loadConfig } from './config.ts';
+import { createAppServer } from './server.ts';
+
+let config;
+try {
+  config = loadConfig();
+} catch (err) {
+  console.error(err instanceof ConfigError ? err.message : err);
+  process.exit(1);
+}
+
+mkdirSync(config.workspaceDir, { recursive: true });
+const session = new AgentSession({
+  cwd: config.workspaceDir,
+  model: createAnthropicClient({
+    apiKey: config.anthropicApiKey,
+    ...(process.env.AGENT_MODEL ? { model: process.env.AGENT_MODEL } : {}),
+    ...(isAnthropicEffort(process.env.AGENT_EFFORT) ? { effort: process.env.AGENT_EFFORT } : {}),
+  }),
+});
+const app = createAppServer({
+  accessToken: config.accessToken,
+  session,
+  workspaceLabel: config.workspaceLabel,
+  webDist: config.webDist,
+  deepgram: { apiKey: config.deepgramApiKey },
+});
+
+app.server.listen(Number(process.env.PORT) || config.port, '0.0.0.0', () => {
+  const addr = app.server.address();
+  const port = typeof addr === 'object' && addr ? addr.port : config.port;
+  console.log(`Voice Coder on http://localhost:${port}  (workspace: ${config.workspaceDir})`);
+  if (!config.deepgramApiKey) console.log('DEEPGRAM_API_KEY is not set: voice falls back to the browser speech API.');
+});
+
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => void app.close().then(() => process.exit(0)));
