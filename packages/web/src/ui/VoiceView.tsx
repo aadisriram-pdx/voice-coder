@@ -70,16 +70,6 @@ export function VoiceView({ state, controller, lyricSize = 30, demoButton = fals
             </button>
           </>
         )}
-        <button
-          className={`tag tag-outline mute-btn${state.muted ? ' on' : ''}`}
-          data-testid="mute"
-          aria-pressed={state.muted}
-          aria-label={state.muted ? 'Unmute the mic' : 'Mute the mic'}
-          onClick={() => controller.toggleMute()}
-        >
-          <Icon name={state.muted ? 'ph-microphone-slash' : 'ph-microphone'} />
-          {state.muted ? 'Muted' : 'Mute'}
-        </button>
         <button className="tag tag-outline speed" data-testid="speed" onClick={() => controller.cycleSpeed()} aria-label="Playback speed">
           {state.speed}×
         </button>
@@ -140,11 +130,25 @@ export function VoiceView({ state, controller, lyricSize = 30, demoButton = fals
       )}
 
       <div className="voice-controls">
-        <div className="side-ctl">
-          <button className="btn btn-secondary round-btn" data-testid="to-text" aria-label="Type" onClick={() => controller.setMode('text')}>
-            <Icon name="ph-keyboard" />
-          </button>
-          <span>Type</span>
+        <div className="side-group">
+          <div className="side-ctl">
+            <button className="btn btn-secondary round-btn" data-testid="to-text" aria-label="Type" onClick={() => controller.setMode('text')}>
+              <Icon name="ph-keyboard" />
+            </button>
+            <span>Type</span>
+          </div>
+          <div className="side-ctl">
+            <button
+              className={`btn btn-secondary round-btn mute-btn${state.muted ? ' on' : ''}`}
+              data-testid="mute"
+              aria-pressed={state.muted}
+              aria-label={state.muted ? 'Unmute the mic' : 'Mute the mic'}
+              onClick={() => controller.toggleMute()}
+            >
+              <Icon name={state.muted ? 'ph-microphone-slash' : 'ph-microphone'} />
+            </button>
+            <span>{state.muted ? 'Muted' : 'Mute'}</span>
+          </div>
         </div>
         <div className="orb-wrap">
           <div className="orb">

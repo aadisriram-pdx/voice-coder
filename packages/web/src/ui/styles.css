@@ -131,7 +131,8 @@ button { font: inherit; color: inherit; }
 .round-btn { width: 54px; height: 54px; padding: 0; border-radius: 50%; }
 .btn-secondary.round-btn { background: var(--color-surface); }
 .round-btn i { font-size: 21px; }
-.orb-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.orb-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 150px; } /* fixed: the orb stays centred whatever the caption */
+.orb-caption { white-space: nowrap; }
 .orb { position: relative; width: 84px; height: 84px; }
 .orb-rings { position: absolute; inset: 0; pointer-events: none; }
 .orb-rings span { position: absolute; inset: 0; border-radius: 50%; border: 1px solid var(--color-accent); opacity: 0; animation: orbRing 1.6s ease-out infinite; }
@@ -298,7 +299,6 @@ a.pill-btn { text-decoration: none; display: inline-flex; align-items: center; }
   .demo-panel .demo-steps { display: none; }
 }
 
-/* ---- mute ---------------------------------------------------------------- */
-.mute-btn { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
-.mute-btn i { font-size: 13px; }
-.mute-btn.on { background: var(--color-accent-800); color: var(--color-accent-100); border-color: transparent; }
+/* ---- mute: round, next to the orb ---------------------------------------- */
+.side-group { display: flex; justify-content: space-between; gap: 8px; justify-self: stretch; padding-right: 10px; }
+.btn-secondary.round-btn.mute-btn.on { background: var(--color-accent-800); color: var(--color-accent-100); border-color: var(--color-accent); }
