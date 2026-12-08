@@ -7,7 +7,7 @@ Two services. The backend is the coding agent only; everything voice-related run
 - `packages/web` — the app (Claude Design, Nocturne): voice + text modes, karaoke, peek, client middleware, Deepgram speech in the browser.
 - `packages/middleware` — deterministic client middleware: commands, recap book, progress loop.
 - `packages/deepgram` — Deepgram client (live STT, streaming TTS, tokens), same code in the browser and Node.
-- `packages/web-host` — front-end service: serves the app, short-lived Deepgram tokens, Haiku recaps.
+- `packages/web-host` — front-end service: serves the app, short-lived Deepgram tokens, recap summaries (Sonnet 5.5, medium).
 - `packages/agent-server` — backend: one isolated coding-agent session per client session id, over WebSocket.
 - `packages/coding-agent` — pi-style agent (read/write/edit/bash), dual text+voice responses.
 - `packages/repo-rules` — deploy-rule checker.

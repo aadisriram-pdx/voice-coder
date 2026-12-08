@@ -78,7 +78,8 @@ test('"Claude recap" answers instantly from the turn log, never reaches the agen
   assert.equal(c.submit('Claude recap', 'voice'), 'command');
   assert.equal(c.getState().recapMode, true);
   const recap = speechOut.spoken.at(-1)!;
-  assert.match(recap, /^Here are the last 3 turns\. You asked me to run the tests, .*Last, you asked me to run the tests again/);
+  assert.match(recap, /^Recently you asked me to .*run the tests again\. Where it stands: /);
+  assert.doesNotMatch(recap, /\b(?:First|Then|Last),? /, 'a summary, not a turn-by-turn list');
   assert.equal(voicePhase(c.getState()), 'announcing');
   const note = c.getState().conversation.items.at(-1);
   assert.ok(note?.kind === 'note' && note.label === 'Recap' && note.text === recap);

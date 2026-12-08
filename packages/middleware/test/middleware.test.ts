@@ -82,7 +82,7 @@ describe('RecapBook', () => {
     turn(4, 'Open a pull request', 'Pull request 482 is open.'),
   ];
 
-  it('deterministic window recap: last 3 turns, at most 4 sentences, instant', () => {
+  it('deterministic window recap: one summary of the last 3 turns (not turn by turn), instant', () => {
     const b = new RecapBook();
     assert.deepEqual(b.start(), { text: 'Nothing to recap yet.', source: 'deterministic' });
     four().forEach((t) => b.record(t));
@@ -90,7 +90,7 @@ describe('RecapBook', () => {
     assert.equal(r.source, 'deterministic');
     assert.equal(
       r.text,
-      'Here are the last 3 turns. You asked me to run the tests, and all fifty tests pass. Then you asked me to fix the flaky checkout test, and I fixed the race in checkout. Last, you asked me to open a pull request, and pull request 482 is open.',
+      'Recently you asked me to run the tests, fix the flaky checkout test and open a pull request. Where it stands: pull request 482 is open.',
     );
     assert.ok(b.inRecap);
   });
@@ -142,15 +142,33 @@ describe('RecapBook', () => {
 
   it('keeps "I" and acronyms capitalised mid-sentence', () => {
     const b = new RecapBook();
-    b.record(turn(1, 'check CI', 'CI is green.'));
-    b.record(turn(2, 'ship', 'Shipped it.'));
-    assert.match(b.start().text, /check CI, and CI is green\. .*ship, and shipped it\./);
+    b.record(turn(1, 'ship', 'Shipped it.'));
+    b.record(turn(2, 'check CI', 'CI is green.'));
+    assert.equal(b.start().text, 'Recently you asked me to ship and check CI. Where it stands: CI is green.');
+  });
+
+  it('whenReady waits a bounded time for a summary being written, then uses it', async () => {
+    let release!: (t: string) => void;
+    const b = new RecapBook({ summarizer: () => new Promise((r) => (release = r)) });
+    b.record(turn(1, 'run the tests', 'All pass.'));
+    assert.equal(b.pending('start'), true);
+    const p = b.startWhenReady(1000);
+    release('The tests are green and nothing else is pending.');
+    assert.deepEqual(await p, { text: 'The tests are green and nothing else is pending.', source: 'model' });
+    const slow = new RecapBook({ summarizer: () => new Promise(() => {}) });
+    slow.record(turn(1, 'run the tests', 'All pass.'));
+    const t0 = Date.now();
+    assert.equal((await slow.startWhenReady(30)).source, 'deterministic');
+    assert.ok(Date.now() - t0 < 500);
   });
 
   it('describes stopped and failed turns plainly', () => {
     const b = new RecapBook();
     b.record(turn(1, 'deploy', '', 'aborted'));
     b.record(turn(2, 'migrate', '', 'error'));
-    assert.match(b.start().text, /deploy, and you stopped it\. .*migrate, and it failed\./);
+    assert.equal(b.start().text, 'Recently you asked me to deploy and migrate. Where it stands: it failed.');
+    const c = new RecapBook();
+    c.record(turn(1, 'deploy', '', 'aborted'));
+    assert.equal(c.start().text, 'Recently you asked me to deploy. Where it stands: you stopped it.');
   });
 });

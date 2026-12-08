@@ -4,7 +4,7 @@
  *   GET  /healthz              liveness
  *   GET  /api/config           where the agent server is; which helpers are on
  *   GET  /api/deepgram/token   short-lived Deepgram token (browser streams audio to Deepgram itself)
- *   POST /api/recap            recap summary by the fast model (Haiku)
+ *   POST /api/recap            recap summary (Sonnet 5.5, medium effort)
  *   GET  *                     web app, SPA fallback
  * No agent and no audio pass through here.
  */

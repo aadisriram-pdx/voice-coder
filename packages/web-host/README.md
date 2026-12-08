@@ -6,7 +6,7 @@ The front-end service: serves the web app and the few helpers the client-side mi
 |---|---|---|
 | `GET /api/config` | Bearer code | `{ agentUrl, deepgram, recap }`: where the agent server is, and which helpers are on |
 | `GET /api/deepgram/token` | Bearer code | short-lived Deepgram token (60 s); the browser streams STT/TTS to Deepgram itself |
-| `POST /api/recap` | Bearer code | recap text from the fast model (Haiku), prefetched by the client's RecapBook |
+| `POST /api/recap` | Bearer code | recap summary (Sonnet 5.5, medium effort), prefetched by the client's RecapBook |
 | `GET /healthz`, `GET *` | none | liveness; the built app with SPA fallback |
 
 Keys are optional: without Deepgram the browser uses its own speech API, and without Anthropic recaps are the deterministic ones.
