@@ -3,6 +3,7 @@ import { voicePhase, type AppController, type AppState, type VoicePhase } from '
 import { buildKaraoke } from '../conversation/karaoke.ts';
 import { Icon, STATUS_LABEL, Wave, WorkspacePill } from './bits.tsx';
 import { Karaoke } from './Karaoke.tsx';
+import { ShelfButton } from './Shelf.tsx';
 import { useOrbButton } from './hooks.ts';
 
 const ORB: Record<VoicePhase, { icon: string; caption: string }> = {
@@ -54,6 +55,7 @@ export function VoiceView({ state, controller, lyricSize = 30 }: { state: AppSta
         <Wave phase={phase} />
         <span data-testid="status">{phase === 'listening' && state.partial ? `“${state.partial}”` : state.openMic && phase === 'idle' ? 'Listening' : STATUS_LABEL[phase]}</span>
         <span className="grow" />
+        <ShelfButton state={state} controller={controller} />
         {state.recapMode && (
           <span className="tag tag-accent" data-testid="recap-mode">
             Recap

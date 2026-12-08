@@ -17,6 +17,7 @@
  *   ?progress=0    no spoken "Working on…" / progress updates
  */
 
+import { localShelfStore } from './shelf-store.ts';
 import type { HostConfig } from '@voice-coder/web-host-api';
 import { deepgramTokens, deviceSessionId } from './access.ts';
 import type { RecapSummarizer } from '@voice-coder/middleware';
@@ -115,6 +116,7 @@ export function composeApp(search: string, env: ComposeEnv): AppController {
     bargeIn: params.get('bargein') !== '0',
     progressUpdates: params.get('progress') !== '0',
     micMode: params.get('mic') === 'ptt' ? 'ptt' : 'open',
+    shelfStore: localShelfStore(),
     askGapMs: params.has('gap') ? Number(params.get('gap')) : fast ? 400 : undefined,
   });
   controller.subscribe(() => remember(PEEK_KEY, controller.getState().peekStyle));

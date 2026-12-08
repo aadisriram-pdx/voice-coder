@@ -3,6 +3,7 @@ import { isSpeaking, PEEK_STYLES, voicePhase, type AppController, type AppState,
 import { codeBlocks, describeTool, type ReplyItem, type TranscriptItem } from '../conversation/conversation.ts';
 import { buildKaraoke, nowLine, toolIcon, toolResult } from '../conversation/karaoke.ts';
 import { Icon, STATUS_LABEL, Wave, WorkspacePill } from './bits.tsx';
+import { ShelfButton } from './Shelf.tsx';
 import { Markdown } from './Markdown.tsx';
 
 /**
@@ -52,6 +53,7 @@ export function TranscriptLayer({ state, controller }: { state: AppState; contro
         <div className="layer-head">
           <WorkspacePill state={state} />
           <span className="grow" />
+          <ShelfButton state={state} controller={controller} />
           <button className="btn btn-primary pill-btn" data-testid="to-voice" onClick={() => controller.setMode('voice')}>
             <Icon name="ph-waveform" />
             Voice
