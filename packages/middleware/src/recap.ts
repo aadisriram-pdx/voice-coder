@@ -2,8 +2,12 @@
  * RecapBook — the turn log and recap mode.
  *
  *   start()  "Claude recap": summary of the last WINDOW turns (≤ 4 sentences)
- *   step()   each further "recap": one turn further back, summarised alone
+ *   step()   each further "recap": one turn further back from the latest
+ *            (the one before it, then the one before that, … then "the start"),
+ *            summarised alone
  *   end()    "done": leave recap mode
+ *   rewindTarget  the turn being heard about (null turnId = the start) — what
+ *            "rewind" goes back to; truncateAfter() drops later turns after one
  *
  * The window recap is one connected summary (where things stand, what got
  * done), never a turn-by-turn list. Text comes from a cache filled in the
@@ -48,8 +52,18 @@ export class RecapBook {
   readonly #inflight = new Map<string, Promise<void>>();
   readonly #summarize: RecapSummarizer | null;
   readonly #maxSteps: number;
-  /** null = not in recap mode; 0 = window shown; k = k turns before the window shown. */
+  /** null = not in recap mode; 0 = window shown; k = k steps back. */
   #depth: number | null = null;
+  /**
+   * A turn is running right now. It counts as "now", so the first step back
+   * lands on the last finished turn (otherwise on the one before it).
+   */
+  live = false;
+
+  /** Index in #turns of the turn k steps back. */
+  #back(k: number): number {
+    return this.#turns.length - (this.live ? 0 : 1) - k;
+  }
 
   constructor(opts: { summarizer?: RecapSummarizer | null; maxSteps?: number } = {}) {
     this.#summarize = opts.summarizer ?? null;
@@ -62,10 +76,26 @@ export class RecapBook {
   get inRecap(): boolean {
     return this.#depth !== null;
   }
-  /** Turn currently being recapped by step() (the rewind target), if any. */
-  get focusTurn(): TurnRecord | null {
-    if (!this.#depth) return null;
-    return this.#turns[this.#turns.length - WINDOW - this.#depth] ?? null;
+  /**
+   * What "rewind" goes back to: right after the turn step() is on (turnId),
+   * or the start (turnId null) once step() went past the first turn. Null
+   * while not stepped back (the window recap is about now).
+   */
+  get rewindTarget(): { turnId: string | null; turn: TurnRecord | null } | null {
+    const k = this.#depth;
+    if (!k) return null;
+    const i = this.#back(k);
+    if (i < 0) return { turnId: null, turn: null };
+    const t = this.#turns[i]!;
+    return { turnId: t.turnId, turn: t };
+  }
+
+  /** After a rewind: forget the turns after `turnId` (null = all) and leave recap mode. */
+  truncateAfter(turnId: string | null): void {
+    const i = turnId === null ? -1 : this.#turns.findIndex((t) => t.turnId === turnId);
+    if (turnId !== null && i === -1) return;
+    this.#turns.splice(i + 1);
+    this.#depth = null;
   }
 
   record(turn: TurnRecord): void {
@@ -103,11 +133,12 @@ export class RecapBook {
     const next = (this.#depth ?? 0) + 1;
     const req = this.#stepRequest(next);
     if (!req) {
-      const atLimit = next > this.#maxSteps;
-      return {
-        text: atLimit ? "That's as far back as I keep. Say done to continue." : "That's the start of the session. Say done to continue.",
-        source: 'deterministic',
-      };
+      if (next > this.#maxSteps) return { text: "That's as far back as I keep. Say rewind to go back here, or done.", source: 'deterministic' };
+      if (this.#back(next) === -1 && this.#depth !== next) {
+        this.#depth = next; // past the first turn: "rewind" now means the very beginning
+        return { text: "That's the start of the session. Say rewind to go back to the very beginning, or done.", source: 'deterministic' };
+      }
+      return { text: "That's the start of the session. Say done to continue.", source: 'deterministic' };
     }
     this.#depth = next;
     const res = this.#resolve(req);
@@ -133,7 +164,7 @@ export class RecapBook {
 
   #stepRequest(stepsBack: number): RecapRequest | null {
     if (stepsBack > this.#maxSteps) return null;
-    const turn = this.#turns[this.#turns.length - WINDOW - stepsBack];
+    const turn = this.#turns[this.#back(stepsBack)];
     return turn ? { kind: 'turn', turn, stepsBack } : null;
   }
 
@@ -187,7 +218,7 @@ export function deterministicRecap(req: RecapRequest): string {
   }
   const t = req.turn;
   const body = sentences(t.voice).slice(0, 2).join(' ') || outcome(t);
-  return `Before that, you asked me to ${gist(t.prompt)}. ${body} Say recap to go further back, or done.`;
+  return `Before that, you asked me to ${gist(t.prompt)}. ${body} Say recap to go further back, rewind to go back to here, or done.`;
 }
 
 function outcome(t: TurnRecord): string {

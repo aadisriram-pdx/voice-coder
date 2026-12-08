@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
 import { CLOSE_BAD_SESSION, CLOSE_SERVER_FULL, CLOSE_UNAUTHORIZED, PROTOCOL, SESSION_PROTOCOL_PREFIX, TOKEN_PROTOCOL_PREFIX } from '../../../agent-server/src/protocol.ts';
 import { ACCESS, startAgent, type Harness } from '../../../agent-server/test/fixtures/harness.ts';
-import { GatewayBusyError, GatewayDisconnectedError, UnknownQuestionError } from '../../src/gateway/types.ts';
+import { GatewayBusyError, GatewayDisconnectedError, UnknownQuestionError, UnknownTurnError } from '../../src/gateway/types.ts';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { UnauthorizedError, WebSocketGateway, WIRE } from '../../src/gateway/ws-gateway.ts';
 import { AppController, voicePhase } from '../../src/app/controller.ts';
 import { FakeSpeechInput, FakeSpeechOutput } from '../../src/speech/fake-speech.ts';
@@ -72,6 +74,29 @@ describe('WebSocketGateway', () => {
     const answered = await gw.answer(asked.turnId, { kind: 'option', index: 2 });
     assert.match(answered.response.text, /Mock Stripe in e2e/);
     gw.dispose();
+  });
+
+  it('rewind(): files and history back to right after a turn; every device hears rewound; unknown turns refused', async () => {
+    const id = `gw-test-session-rewind`;
+    const a = gateway(ACCESS, { sessionId: id });
+    const b = gateway(ACCESS, { sessionId: id });
+    await a.connect();
+    await b.connect();
+    const recB = record(b);
+    const t1 = await a.prompt('first note');
+    await a.prompt('second note');
+    const notes = join(h.workspaceOf(id), 'notes.md');
+    assert.equal(readFileSync(notes, 'utf8'), 'second note\n');
+    await a.rewind(t1.turnId);
+    assert.equal(readFileSync(notes, 'utf8'), 'first note\n');
+    await waitFor(() => recB.events.some((e) => e.type === 'rewound' && e.turnId === t1.turnId));
+    const t3 = await a.prompt('third note');
+    assert.match(t3.turnId, /^r1-/);
+    await assert.rejects(a.rewind('turn-99'), UnknownTurnError);
+    await a.rewind(null);
+    assert.equal(existsSync(notes), false);
+    a.dispose();
+    b.dispose();
   });
 
   it('a rejected access code fails connect with UnauthorizedError and does not retry', async () => {

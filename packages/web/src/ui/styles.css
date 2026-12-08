@@ -266,3 +266,4 @@ button { font: inherit; color: inherit; }
 .shelf-time { font-size: 11.5px; color: var(--color-neutral-400); padding-top: 2px; }
 .shelf-remove { border: 0; background: transparent; color: var(--color-neutral-400); cursor: pointer; padding: 2px; }
 .shelf-empty { font-size: 13px; color: var(--color-neutral-400); }
+.rewind-btn { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }

@@ -45,6 +45,8 @@ export interface AgentSessionOptions {
    * Validated (throws InvalidHistoryError) and deep-copied; the caller's array is never mutated.
    */
   initialMessages?: readonly Message[];
+  /** Prefix for turn ids ("r1-" -> "r1-turn-1"), so a forked session's turns never collide with the original's. */
+  turnIdPrefix?: string;
 }
 
 const CANNED: Record<Exclude<TurnStatus, 'completed'>, (detail: string) => DualResponse> = {
@@ -86,6 +88,7 @@ export class AgentSession {
   #abort: AbortController | null = null;
   #turnId: string | null = null;
   #turnCounter = 0;
+  readonly #turnIdPrefix: string;
   #listeners = new Set<AgentEventListener>();
 
   constructor(options: AgentSessionOptions) {
@@ -96,6 +99,7 @@ export class AgentSession {
     this.#schemas = tools.map((t) => t.schema);
     this.#maxIterations = options.maxIterations ?? 50;
     this.#voiceFallback = options.voiceFallback ?? 'rewrite';
+    this.#turnIdPrefix = options.turnIdPrefix ?? '';
     if (options.initialMessages) {
       const reason = validateHistory(options.initialMessages);
       if (reason) throw new InvalidHistoryError(reason);
@@ -152,7 +156,7 @@ export class AgentSession {
     const trimmed = text.trim();
     if (!trimmed) throw new Error('prompt text must not be empty');
 
-    const turnId = `turn-${++this.#turnCounter}`;
+    const turnId = `${this.#turnIdPrefix}turn-${++this.#turnCounter}`;
     const controller = new AbortController();
     this.#state = 'running';
     this.#turnId = turnId;

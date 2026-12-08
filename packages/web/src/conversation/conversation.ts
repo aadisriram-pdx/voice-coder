@@ -55,7 +55,9 @@ export type ConversationAction =
   | { type: 'local_user'; text: string; via: InputVia }
   | { type: 'local_answer'; turnId: string; answer: QuestionAnswer; via: InputVia }
   | { type: 'local_note'; label: string; text: string }
-  | { type: 'local_error'; message: string };
+  | { type: 'local_error'; message: string }
+  /** Files and history went back to right after a turn; the transcript stays (the controller adds a note). */
+  | { type: 'rewound'; turnId: string | null };
 
 export const initialConversation: ConversationState = {
   items: [],
@@ -98,6 +100,9 @@ export function conversationReducer(state: ConversationState, action: Conversati
   switch (action.type) {
     case 'local_user':
       return { ...state, items: [...state.items, { kind: 'user', id: localId('user'), text: action.text, via: action.via }] };
+
+    case 'rewound':
+      return { ...state, activeTurnId: null, activity: null };
 
     case 'local_note':
       return { ...state, items: [...state.items, { kind: 'note', id: localId('note'), label: action.label, text: action.text }] };

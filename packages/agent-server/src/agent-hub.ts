@@ -8,17 +8,25 @@
  * Question handling: the hub remembers the latest turn's question. `answer`
  * is accepted only for that turn, formats the reply with the agent's
  * formatAnswer() and runs it as a prompt. Any new turn closes the question.
+ *
+ * Rewind (when the session has checkpoints and can be reseeded): after every
+ * turn the workspace files and history are checkpointed. `rewind {turnId}`
+ * (null = the start) restores the files to right after that turn and swaps
+ * in a new agent seeded with that turn's history (turn ids get a fresh
+ * prefix). Refused while a turn runs. Every client hears `rewound`.
  */
 
 import {
   AgentBusyError,
   formatAnswer,
+  type Message,
   type AgentEvent,
   type AgentQuestion,
   type QuestionAnswer,
   type SessionState,
   type TurnResult,
 } from '@voice-coder/coding-agent';
+import type { Checkpoints } from './checkpoints.ts';
 import { PROTOCOL, type ClientMessage, type ServerMessage } from './protocol.ts';
 
 /** The slice of AgentSession the hub uses (AgentSession satisfies it). */
@@ -28,28 +36,86 @@ export interface SessionPort {
   steer(text: string): boolean;
   abort(): boolean;
   subscribe(listener: (e: AgentEvent) => void): () => void;
+  /** Deep copy of the history (checkpoints). */
+  messagesSnapshot?(): Message[];
+}
+
+export interface RewindSupport {
+  checkpoints: Checkpoints;
+  /** A new agent on the same workspace, seeded with `messages`, turn ids prefixed with `turnIdPrefix`. */
+  reseed(messages: Message[], turnIdPrefix: string): SessionPort;
 }
 
 export type Send = (msg: ServerMessage) => void;
 
 export class AgentHub {
-  readonly #session: SessionPort;
+  #session: SessionPort;
   readonly #label: string;
   readonly #clients = new Set<Send>();
+  readonly #rewind: RewindSupport | null;
   #question: { turnId: string; question: AgentQuestion } | null = null;
+  #unsubscribe: () => void = () => {};
+  #forks = 0;
+  readonly #onActivity: () => void;
 
-  constructor(session: SessionPort, workspaceLabel: string) {
+  constructor(session: SessionPort, workspaceLabel: string, opts: { rewind?: RewindSupport | null; onActivity?: () => void } = {}) {
     this.#session = session;
     this.#label = workspaceLabel;
-    session.subscribe((event) => {
-      if (event.type === 'turn_start') this.#question = null;
-      if (event.type === 'turn_end' && event.result.question) this.#question = { turnId: event.result.turnId, question: event.result.question };
-      for (const send of this.#clients) safeSend(send, { type: 'event', event });
-    });
+    this.#rewind = opts.rewind ?? null;
+    this.#onActivity = opts.onActivity ?? (() => {});
+    this.#attachSession(session);
+    this.#checkpoint(null);
   }
 
   get clientCount(): number {
     return this.#clients.size;
+  }
+
+  /** The agent currently serving this session (changes on rewind). */
+  get session(): SessionPort {
+    return this.#session;
+  }
+
+  #attachSession(session: SessionPort) {
+    this.#unsubscribe();
+    this.#session = session;
+    this.#unsubscribe = session.subscribe((event) => {
+      this.#onActivity();
+      if (event.type === 'turn_start') this.#question = null;
+      if (event.type === 'turn_end') {
+        if (event.result.question) this.#question = { turnId: event.result.turnId, question: event.result.question };
+        this.#checkpoint(event.result.turnId);
+      }
+      for (const send of this.#clients) safeSend(send, { type: 'event', event });
+    });
+  }
+
+  #checkpoint(turnId: string | null) {
+    if (!this.#rewind || !this.#session.messagesSnapshot) return;
+    try {
+      this.#rewind.checkpoints.save(turnId, this.#session.messagesSnapshot());
+    } catch (err) {
+      console.error(`[agent] checkpoint failed: ${errMsg(err)}`);
+    }
+  }
+
+  #doRewind(id: string, turnId: string | null, send: Send) {
+    const rw = this.#rewind;
+    if (!rw) return safeSend(send, { type: 'error', id, code: 'bad_request', message: 'Rewind is not available for this session.' });
+    if (this.#session.state === 'running') return safeSend(send, { type: 'error', id, code: 'busy', message: 'Stop the running turn before rewinding.' });
+    const cp = rw.checkpoints.find(turnId);
+    if (!cp) return safeSend(send, { type: 'error', id, code: 'unknown_turn', message: `No checkpoint for ${turnId ?? 'the start'}.` });
+    let next: SessionPort;
+    try {
+      const messages = rw.checkpoints.restore(cp);
+      next = rw.reseed(messages, `r${++this.#forks}-`);
+    } catch (err) {
+      return safeSend(send, { type: 'error', id, code: 'internal', message: `Rewind failed: ${errMsg(err)}` });
+    }
+    this.#question = null;
+    this.#attachSession(next);
+    safeSend(send, { type: 'ack', id, ok: true });
+    for (const c of this.#clients) safeSend(c, { type: 'rewound', turnId });
   }
 
   /** Registers a client and greets it. Returns the detach function. */
@@ -99,6 +165,9 @@ export class AgentHub {
       case 'abort':
         safeSend(send, { type: 'ack', id: msg.id, ok: this.#session.abort() });
         return;
+      case 'rewind':
+        this.#doRewind(msg.id, msg.turnId, send);
+        return;
     }
   }
 
@@ -137,6 +206,8 @@ function parse(raw: string): ClientMessage | null {
       return typeof o.text === 'string' && o.text.trim() ? (o as unknown as ClientMessage) : null;
     case 'abort':
       return o as unknown as ClientMessage;
+    case 'rewind':
+      return o.turnId === null || (typeof o.turnId === 'string' && o.turnId) ? (o as unknown as ClientMessage) : null;
     case 'answer':
       return typeof o.turnId === 'string' && isAnswer(o.answer) ? (o as unknown as ClientMessage) : null;
     default:

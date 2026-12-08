@@ -97,3 +97,18 @@ test('text: a typed prompt runs real tools and renders the full reply', async ({
   await expect(page.getByTestId('msg-reply').last()).toContainText('Saved your note to notes.md');
   expect(await page.evaluate(() => window.__vc!.speechOut.spoken)).toEqual([]);
 });
+
+test('rewind on the real stack: typed in text mode, files and memory go back', async ({ page }) => {
+  await unlock(page, '?speech=fake&mode=text&progress=0');
+  const input = page.getByTestId('composer-input');
+  for (const t of ['remember the alpha plan', 'remember the beta plan']) {
+    await input.fill(t);
+    await input.press('Enter');
+    await expect(page.getByTestId('msg-reply').last()).toContainText(t.replace('remember ', ''), { timeout: 10_000 });
+  }
+  for (const t of ['recap', 'recap', 'rewind']) {
+    await input.fill(t);
+    await input.press('Enter');
+  }
+  await expect(page.getByTestId('note').last()).toHaveText(/Rewound\. We're back to right after: remember the alpha plan/, { timeout: 10_000 });
+});

@@ -107,17 +107,43 @@ describe('RecapBook', () => {
     assert.ok(b.inRecap);
   });
 
-  it('step goes one turn further back each time, up to the start; done leaves recap mode', () => {
+  it('step goes one turn further back from the latest, then to the start; rewindTarget follows; done leaves recap mode', () => {
     const b = new RecapBook();
     four().forEach((t) => b.record(t));
     b.start();
-    const s1 = b.step();
-    assert.match(s1.text, /^Before that, you asked me to add a login page\. I added the login page\. It uses the session store\./);
-    assert.equal(b.focusTurn?.turnId, 'turn-1', 'the rewind target is the turn being recapped');
-    assert.match(b.step().text, /start of the session/);
+    assert.equal(b.rewindTarget, null, 'the window recap is about now: nothing to rewind to');
+    assert.match(b.step().text, /^Before that, you asked me to fix the flaky checkout test\. I fixed the race in checkout\. It passed twenty times\. Say recap to go further back, rewind to go back to here, or done\.$/);
+    assert.equal(b.rewindTarget?.turnId, 'turn-3', 'rewind keeps the turn being heard about');
+    b.step();
+    assert.match(b.step().text, /^Before that, you asked me to add a login page\./);
+    assert.equal(b.rewindTarget?.turnId, 'turn-1');
+    assert.match(b.step().text, /start of the session\. Say rewind to go back to the very beginning/);
+    assert.deepEqual(b.rewindTarget, { turnId: null, turn: null });
+    assert.match(b.step().text, /start of the session\. Say done/);
     b.end();
     assert.equal(b.inRecap, false);
-    assert.equal(b.focusTurn, null);
+    assert.equal(b.rewindTarget, null);
+  });
+
+  it('while a turn runs, it counts as now: the first step back is the last finished turn', () => {
+    const b = new RecapBook();
+    four().forEach((t) => b.record(t));
+    b.live = true;
+    b.start();
+    assert.match(b.step().text, /^Before that, you asked me to open a pull request\./);
+    assert.equal(b.rewindTarget?.turnId, 'turn-4');
+  });
+
+  it('truncateAfter drops the turns after a rewind target (null = all) and leaves recap mode', () => {
+    const b = new RecapBook();
+    four().forEach((t) => b.record(t));
+    b.start();
+    b.step();
+    b.truncateAfter('turn-2');
+    assert.deepEqual(b.turns.map((t) => t.turnId), ['turn-1', 'turn-2']);
+    assert.equal(b.inRecap, false);
+    b.truncateAfter(null);
+    assert.deepEqual(b.turns, []);
   });
 
   it('with a summarizer: window prefetched on every turn, next step prefetched on recap; model text served once ready', async () => {

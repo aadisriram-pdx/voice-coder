@@ -16,6 +16,8 @@
  *   prompt {id, text}                ──▶     event* … result {id, result} | error {id}
  *   answer {id, turnId, answer}      ──▶     event* … result {id, result} | error {id}
  *   steer {id, text} / abort {id}    ──▶     ack {id, ok}
+ *   rewind {id, turnId|null}         ──▶     ack {id, ok} + rewound {turnId} to every client | error {id}
+ *       files back to right after that turn (null = the start), new agent from that turn's history
  *
  * Events go to every client attached to the same session; result/ack/error
  * only to the requester.
@@ -32,15 +34,17 @@ export type ClientMessage =
   | { type: 'prompt'; id: string; text: string }
   | { type: 'answer'; id: string; turnId: string; answer: QuestionAnswer }
   | { type: 'steer'; id: string; text: string }
-  | { type: 'abort'; id: string };
+  | { type: 'abort'; id: string }
+  | { type: 'rewind'; id: string; turnId: string | null };
 
-export type ErrorCode = 'busy' | 'unknown_question' | 'bad_request' | 'internal';
+export type ErrorCode = 'busy' | 'unknown_question' | 'unknown_turn' | 'bad_request' | 'internal';
 
 export type ServerMessage =
   | { type: 'hello'; protocol: typeof PROTOCOL; sessionId: string; resumed: boolean; workspaceLabel: string; sessionState: SessionState }
   | { type: 'event'; event: AgentEvent }
   | { type: 'result'; id: string; result: TurnResult }
   | { type: 'ack'; id: string; ok: boolean }
+  | { type: 'rewound'; turnId: string | null }
   | { type: 'error'; id: string; code: ErrorCode; message: string };
 
 /** Close codes on the agent socket. */

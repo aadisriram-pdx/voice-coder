@@ -18,6 +18,7 @@ import {
   GatewayBusyError,
   GatewayDisconnectedError,
   UnknownQuestionError,
+  UnknownTurnError,
   type AgentEvent,
   type AgentGateway,
   type ConnectionState,
@@ -60,7 +61,8 @@ export interface WebSocketGatewayOptions {
 }
 
 interface Pending {
-  resolve(r: TurnResult): void;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  resolve(r: any): void;
   reject(e: Error): void;
 }
 
@@ -165,6 +167,19 @@ export class WebSocketGateway implements AgentGateway {
     return this.#request({ type: 'answer', id: this.#nextId(), turnId, answer });
   }
 
+  rewind(turnId: string | null): Promise<void> {
+    if (this.#connection !== 'connected') return Promise.reject(new GatewayDisconnectedError());
+    if (this.#state === 'running') return Promise.reject(new GatewayBusyError());
+    const id = this.#nextId();
+    return new Promise<void>((resolve, reject) => {
+      this.#pending.set(id, { resolve: () => resolve(), reject: (e) => reject(e instanceof UnknownTurnError ? new UnknownTurnError(turnId) : e) });
+      if (!this.#send({ type: 'rewind', id, turnId })) {
+        this.#pending.delete(id);
+        reject(new GatewayDisconnectedError());
+      }
+    });
+  }
+
   steer(text: string): boolean {
     if (this.#state !== 'running' || !this.#send({ type: 'steer', id: this.#nextId(), text })) return false;
     return true;
@@ -226,6 +241,7 @@ export class WebSocketGateway implements AgentGateway {
       case 'error':
         this.#settle(msg.id, (p) => {
           if (msg.code === 'busy') p.reject(new GatewayBusyError());
+          else if (msg.code === 'unknown_turn') p.reject(new UnknownTurnError(null));
           else if (msg.code === 'unknown_question') p.reject(new UnknownQuestionError(msg.message.replace(/^.*turn /, '').replace(/\.$/, '')));
           else p.reject(new Error(msg.message));
         });
@@ -233,6 +249,11 @@ export class WebSocketGateway implements AgentGateway {
         if (msg.code !== 'busy' && !this.#turnStarted) this.#state = 'idle';
         return;
       case 'ack':
+        this.#settle(msg.id, (p) => p.resolve(undefined)); // only rewind waits on an ack
+        return;
+      case 'rewound':
+        this.#emit({ type: 'rewound', turnId: msg.turnId });
+        return;
       case 'hello':
         return;
     }
