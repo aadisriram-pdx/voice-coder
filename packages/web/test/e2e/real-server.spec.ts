@@ -11,7 +11,7 @@ const CODE = 'test-access-code-0123456789';
 test.describe.configure({ mode: 'serial' });
 
 async function unlock(page: Page, query = '?speech=fake') {
-  await page.goto(`${ORIGIN}/${query}`);
+  await page.goto(`${ORIGIN}/${query}&mic=ptt`);
   await expect(page.getByTestId('access-gate')).toBeVisible();
   await page.getByTestId('access-code').fill(CODE);
   await page.getByTestId('access-submit').click();

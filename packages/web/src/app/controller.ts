@@ -35,6 +35,14 @@
  *   anything that isn't a flow word is treated like echo: playback resumes.
  *   Taps still answer at once; text mode uses the question card only.
  *
+ * Open mic (micMode 'open', the product default): the first orb tap starts a
+ *   conversation and the mic then stays on until the user ends it (orb tap
+ *   while not mid-sentence, or "stop listening"). Nothing audible -> the
+ *   stream just listens (utterances prompt / steer / answer); something
+ *   audible or the ask flow running -> the same stream is "armed" (barge-in
+ *   with the echo guard). Each utterance end reopens the mic. Orb tap
+ *   mid-sentence sends now. micMode 'ptt' keeps the old tap-per-utterance mic.
+ *
  * Peek shows the transcript over voice mode without touching playback.
  * Text mode never speaks (recaps appear as notes).
  */
@@ -68,6 +76,8 @@ import {
 export type Mode = 'voice' | 'text';
 /** armed = open during playback, waiting for the user to barge in. */
 export type MicState = 'off' | 'armed' | 'listening';
+/** open = the mic stays on for the whole conversation; ptt = one utterance per tap. */
+export type MicMode = 'open' | 'ptt';
 export type PeekStyle = 'pulldown' | 'sheet' | 'split';
 export const PEEK_STYLES: readonly PeekStyle[] = ['pulldown', 'sheet', 'split'];
 export const SPEEDS = [1, 1.25, 1.5] as const;
@@ -102,13 +112,21 @@ export interface AppState {
   recapMode: boolean;
   /** Voice ask flow for the open question (reading, bookmarks, choice). */
   ask: (AskSnapshot & { replyId: string }) | null;
+  micMode: MicMode;
+  /** Open-mic conversation running: the mic stays on until the user ends it. */
+  openMic: boolean;
 }
 
 export type VoicePhase = 'offline' | 'listening' | 'announcing' | 'paused' | 'speaking' | 'working' | 'waiting' | 'idle';
 
+/** The user is talking right now (in open mic, an open stream alone isn't talking). */
+export function isUserTalking(s: AppState): boolean {
+  return s.mic === 'listening' && (!s.openMic || s.partial !== '');
+}
+
 export function voicePhase(s: AppState): VoicePhase {
   if (s.connection !== 'connected') return 'offline';
-  if (s.mic === 'listening') return 'listening';
+  if (isUserTalking(s)) return 'listening';
   if (s.announcement) return 'announcing';
   if (s.playback && !s.playback.finished) return s.playback.paused ? 'paused' : 'speaking';
   if (s.agent === 'running') return 'working';
@@ -139,9 +157,12 @@ export interface AppControllerDeps {
   now?: () => number;
   /** Silence before each option and after the last, while the ask flow reads (default 2000 ms). */
   askGapMs?: number;
+  /** 'open': mic stays on for the conversation; 'ptt': one utterance per tap (default). */
+  micMode?: MicMode;
 }
 
 const STOP_WORDS = /^(stop|cancel|abort|halt|never ?mind)[.!]?$/i;
+const MIC_OFF = /^(?:ok(?:ay)?[, ]+)?(?:stop listening|mic off|mute|end (?:the )?conversation|that'?s all(?: for now)?|goodbye|bye)[.!]?$/i;
 
 export function isStopCommand(text: string): boolean {
   return STOP_WORDS.test(text.trim());
@@ -180,6 +201,9 @@ export class AppController {
   #askDriver: number | null = null;
   /** Option that was current when the user started talking. */
   #askAt: number | null = null;
+  /** Last text heard while armed that wasn't the user (echo): the stream must restart before it listens. */
+  #armedText = '';
+  #micErrors = 0;
 
   constructor(deps: AppControllerDeps) {
     this.#gw = deps.gateway;
@@ -210,6 +234,8 @@ export class AppController {
       announcement: null,
       recapMode: false,
       ask: null,
+      micMode: deps.micMode ?? 'ptt',
+      openMic: false,
     };
     this.#unsubs.push(
       this.#gw.subscribe((e) => this.#onGateway(e)),
@@ -235,7 +261,7 @@ export class AppController {
   /** One progress-loop tick: says the latest update after enough silence (voice mode only). */
   pulse(): void {
     if (this.#state.mode !== 'voice' || !this.#progressUpdates) return;
-    const silent = !this.#audible() && this.#state.mic !== 'listening';
+    const silent = !this.#audible() && !isUserTalking(this.#state);
     const say = this.#progress.tick(this.#now(), silent);
     if (say) void this.#announce(say);
   }
@@ -254,6 +280,7 @@ export class AppController {
   setMode(mode: Mode): void {
     if (mode === this.#state.mode) return;
     if (mode === 'text') {
+      this.endOpenMic();
       this.#askEnd();
       this.#finishPlayback();
       this.#stopAnnouncement();
@@ -307,6 +334,11 @@ export class AppController {
    *   speaking/paused -> pause/resume · listening -> send · otherwise -> listen
    */
   orbTap(): void {
+    if (this.#state.micMode === 'open' && this.#state.connection === 'connected') {
+      if (!this.#state.openMic) return this.startOpenMic();
+      if (isUserTalking(this.#state) && !this.#barged) return this.stopListening(); // send now
+      return this.endOpenMic();
+    }
     switch (voicePhase(this.#state)) {
       case 'speaking':
       case 'paused':
@@ -326,6 +358,46 @@ export class AppController {
   }
 
   // ---- microphone -------------------------------------------------------
+
+  /** Open mic: start the conversation; the mic stays on until endOpenMic(). */
+  startOpenMic(): void {
+    if (this.#state.mode !== 'voice' || !this.#in.supported) return;
+    this.#micErrors = 0;
+    this.#set({ openMic: true, notice: null });
+    this.#ensureMic();
+  }
+
+  /** Open mic: the user ended the conversation. */
+  endOpenMic(): void {
+    if (!this.#state.openMic) return;
+    this.#set({ openMic: false });
+    if (this.#state.mic !== 'off') {
+      this.#in.cancel();
+      this.#barged = false;
+      this.#armedText = '';
+      this.#set({ mic: 'off', partial: '' });
+    }
+    if (this.#state.playback?.paused) this.togglePause();
+    if (this.#announcementPaused) {
+      this.#announcementPaused = false;
+      this.#out.resume();
+    }
+    if (this.#wantsMic()) this.#arm(); // barge-in still works while something plays
+  }
+
+  /** Open mic: keep a stream running — armed while something plays or the ask flow runs, else listening. */
+  #ensureMic() {
+    if (!this.#state.openMic || this.#state.mode !== 'voice' || !this.#in.supported) return;
+    const mic = this.#state.mic;
+    if (mic === 'off') {
+      if (this.#wantsMic()) return this.#arm();
+      this.#barged = false;
+      this.#armedText = '';
+      this.#set({ mic: 'listening', partial: '' });
+      this.#in.start();
+    } else if (mic === 'listening' && this.#wantsMic()) this.#arm();
+    else if (mic === 'armed' && !this.#wantsMic()) this.#disarm();
+  }
 
   startListening(): void {
     if (this.#state.mic === 'listening') return;
@@ -359,6 +431,10 @@ export class AppController {
   submit(raw: string, via: InputVia): SubmitOutcome {
     const text = raw.trim();
     if (!text) return 'ignored';
+    if (this.#state.openMic && MIC_OFF.test(text)) {
+      this.endOpenMic();
+      return 'command';
+    }
     // Built-in commands first: answered on the client, never sent to the agent.
     const cmd = parseCommand(text);
     if (cmd?.kind === 'recap') return this.#recap();
@@ -482,11 +558,11 @@ export class AppController {
     const live = () => seq === this.#askSeq && !!this.#ask;
     try {
       while (live()) {
-        if (this.#state.mic === 'listening') return; // the user is talking: their utterance restarts us
+        if (isUserTalking(this.#state)) return; // the user is talking: their utterance restarts us
         const cue = this.#ask!.flow.next();
         this.#askPublish();
         if (cue.kind === 'wait') {
-          if (this.#state.mic === 'off') this.#arm();
+          this.#arm();
           return;
         }
         if (cue.kind === 'send') {
@@ -496,7 +572,7 @@ export class AppController {
         if (cue.kind === 'say') {
           if (!(await this.#announce(cue.text))) return; // cut off (barge-in, tap, recap)
         } else {
-          if (this.#state.mic === 'off') this.#arm();
+          this.#arm();
           await new Promise((r) => setTimeout(r, cue.ms));
         }
       }
@@ -537,18 +613,26 @@ export class AppController {
     this.#progress.onEvent(e);
     this.#dispatch(e);
     this.#set({ agent: this.#gw.sessionState });
-    if (e.type === 'turn_end' && this.#state.mode === 'voice' && this.#state.mic !== 'listening') {
+    if (e.type === 'turn_end' && this.#state.mode === 'voice' && !isUserTalking(this.#state)) {
       const reply = this.#state.conversation.items.at(-1);
       if (reply?.kind === 'reply') void this.#speak(reply);
     }
   }
 
   #onSpeech(e: SpeechInputEvent) {
+    this.#handleSpeech(e);
+    if (e.type !== 'partial') queueMicrotask(() => this.#ensureMic()); // open mic: reopen after every utterance
+  }
+
+  #handleSpeech(e: SpeechInputEvent) {
     const mic = this.#state.mic;
     switch (e.type) {
       case 'partial':
         if (mic === 'armed') {
-          if (this.#isEcho(e.text)) return;
+          if (this.#isEcho(e.text)) {
+            this.#armedText = e.text;
+            return;
+          }
           this.#bargeInNow(e.text);
           return;
         }
@@ -556,17 +640,22 @@ export class AppController {
         return;
       case 'error':
         this.#barged = false;
+        this.#armedText = '';
         this.#set({ mic: 'off', partial: '', notice: e.message });
+        // Open mic retries a dropped stream a couple of times, then gives up (the user taps to restart).
+        if (this.#state.openMic && ++this.#micErrors > 2) this.#set({ openMic: false });
         return;
       case 'done': {
         if (mic === 'armed') {
           // An utterance ended without real speech (echo / noise): stay armed while the reply plays.
+          this.#armedText = '';
           this.#set({ mic: 'off', partial: '' });
           if (this.#wantsMic() && !this.#state.playback?.paused && !this.#announcementPaused) this.#arm();
           return;
         }
         const barged = this.#barged;
         this.#barged = false;
+        this.#micErrors = 0;
         this.#set({ mic: 'off', partial: '' });
         const text = e.text.trim();
         if (!text || (barged && (this.#isEcho(text) || this.#askNoise(text)))) {
@@ -576,7 +665,7 @@ export class AppController {
             this.#out.resume();
             this.#arm();
           } else if (barged && this.#state.playback?.paused) this.togglePause();
-          else if (!barged) this.#set({ notice: "Didn't catch that." });
+          else if (!barged && !this.#state.openMic) this.#set({ notice: "Didn't catch that." });
           this.#askKick();
           return;
         }
@@ -596,14 +685,32 @@ export class AppController {
 
   /** Mic open during playback, waiting for the user. */
   #arm() {
-    if (!this.#bargeIn || this.#state.mode !== 'voice' || this.#state.mic !== 'off' || !this.#in.supported) return;
+    if (!this.#bargeIn || this.#state.mode !== 'voice' || !this.#in.supported) return;
+    // Open mic: the listening stream becomes the armed one (no reconnect), unless the user is mid-sentence.
+    if (this.#state.mic === 'listening' && this.#state.openMic && !isUserTalking(this.#state) && !this.#barged) {
+      this.#armedText = '';
+      this.#set({ mic: 'armed', partial: '' });
+      return;
+    }
+    if (this.#state.mic !== 'off') return;
     this.#barged = false;
+    this.#armedText = '';
     this.#set({ mic: 'armed', partial: '' });
     this.#in.start();
   }
 
   #disarm() {
     if (this.#state.mic !== 'armed') return;
+    if (this.#state.openMic) {
+      // Keep listening. If the stream already holds our own audio, start a clean one so it isn't sent as a prompt.
+      if (this.#armedText) {
+        this.#armedText = '';
+        this.#in.cancel();
+        this.#set({ mic: 'listening', partial: '' });
+        this.#in.start();
+      } else this.#set({ mic: 'listening', partial: '' });
+      return;
+    }
     this.#in.cancel();
     this.#set({ mic: 'off', partial: '' });
   }
@@ -653,7 +760,7 @@ export class AppController {
     this.#announcementPaused = false;
     this.#playedWords = splitWords(text);
     this.#set({ announcement: text });
-    if (this.#state.mic === 'off') this.#arm();
+    this.#arm();
     await this.#out.speak(text, { rate: this.#state.speed });
     if (seq !== this.#announceSeq) return false;
     this.#announcementPaused = false;

@@ -9,6 +9,7 @@
  *   ?speech=fake   scriptable speech for e2e; exposes window.__vc
  *   ?speech=web    force the browser speech API
  *   ?fast=1        mock gateway with short delays (e2e); ask-flow gaps 400 ms
+ *   ?mic=ptt       one utterance per tap (default: open mic for the whole conversation)
  *   ?gap=<ms>      ask-flow gap between options (default 2000)
  *   ?mode=text     start in text mode
  *   ?peek=sheet    peek style: pulldown (default) | sheet | split (remembered)
@@ -113,6 +114,7 @@ export function composeApp(search: string, env: ComposeEnv): AppController {
     peekStyle: peekStyle(params.get('peek')),
     bargeIn: params.get('bargein') !== '0',
     progressUpdates: params.get('progress') !== '0',
+    micMode: params.get('mic') === 'ptt' ? 'ptt' : 'open',
     askGapMs: params.has('gap') ? Number(params.get('gap')) : fast ? 400 : undefined,
   });
   controller.subscribe(() => remember(PEEK_KEY, controller.getState().peekStyle));

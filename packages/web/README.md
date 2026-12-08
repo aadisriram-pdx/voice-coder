@@ -30,7 +30,8 @@ Runs against an in-browser mock agent until the middleware exists.
 ```bash
 npm run app                            # repo root: build + web host :8787 + agent server :8788
 npm run dev -w @voice-coder/web        # Vite dev server, /api proxied to the web host on :8787
-npm test -w @voice-coder/web           # 64 node tests (incl. WebSocketGateway against the real agent server, middleware)
+npm test -w @voice-coder/web           # node tests (incl. WebSocketGateway against the real agent server, middleware)
+VC_TIMING_TESTS=1 npm test -w @voice-coder/web   # also the timer-driven ask-flow and open-mic tests (skipped by default)
 npm run test:e2e -w @voice-coder/web   # 21 Playwright tests: UI on the mock agent + the real two-service stack
                                        #   (npx playwright install chromium, or PW_CHROME_PATH=/path/to/chrome)
 ```
