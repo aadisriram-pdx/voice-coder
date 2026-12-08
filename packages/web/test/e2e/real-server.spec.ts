@@ -45,7 +45,7 @@ test('?code= in the link unlocks once and is removed from the address bar', asyn
   expect(page.url()).not.toContain('code=');
 });
 
-test('voice: the real agent asks a question; the ask flow reads it; "two" is read back, then sent', async ({ page }) => {
+test('voice: the real agent asks a question; the ask flow reads it; "pick" during option two sends it', async ({ page }) => {
   await unlock(page, '?speech=fake&progress=0&gap=200');
   await say(page, 'the checkout tests are flaky');
   const view = page.getByTestId('voice-view');
@@ -55,8 +55,11 @@ test('voice: the real agent asks a question; the ask flow reads it; "two" is rea
   await page.evaluate(() => window.__vc!.speechOut.finish());
   await expect(page.getByTestId('wait-option')).toHaveCount(3);
   await expect.poll(() => page.evaluate(() => window.__vc!.speechOut.spoken.at(-1))).toMatch(/^Option one:/);
-  await say(page, 'two');
-  await expect.poll(() => page.evaluate(() => window.__vc!.speechOut.spoken.at(-1))).toMatch(/^Going with option two, Retry the confirm click\./);
+  await expect.poll(() => page.evaluate(() => window.__vc!.speechOut.spoken.at(-1))).toMatch(/^Option two:/);
+  await page.evaluate(() => {
+    window.__vc!.speechIn.say('pick'); // the mic is open while options play
+    window.__vc!.speechIn.stop();
+  });
   await expect.poll(() => page.evaluate(() => window.__vc!.speechOut.spoken.at(-1)), { timeout: 10_000 }).toBe('Okay, going with Retry the confirm click.');
   const spoken = await page.evaluate(() => window.__vc!.speechOut.spoken);
   expect(spoken).toContain('Option one: Wait for the Stripe ready event. Recommended. Deterministic.');

@@ -108,7 +108,7 @@ test('talking while the reply is being spoken cuts playback (barge-in)', async (
   c.cancelListening();
 });
 
-test('ask flow: question, then options one at a time with gaps; "bookmark" stars; review; choice read back, then sent', async () => {
+test('ask flow: question, then options one at a time with gaps; "bookmark" stars; review repeats the bookmarked ones; a choice is sent', async () => {
   const gateway = new MockGateway({ stepMs: 0, toolMs: 0, connectMs: 0 });
   const speechIn = new FakeSpeechInput();
   const speechOut = new FakeSpeechOutput(0);
@@ -146,19 +146,18 @@ test('ask flow: question, then options one at a time with gaps; "bookmark" stars
   await waitFor(() => c.getState().announcement === null);
   talk('bookmark that');
   await waitFor(() => c.getState().ask?.phase === 'choosing');
-  assert.equal(last(), 'Which one? Say its number.');
+  assert.equal(last(), 'Which one?');
   const review = speechOut.spoken.slice(speechOut.spoken.indexOf('You bookmarked two options.'));
   assert.deepEqual(
     review.map((t) => t.split(':')[0]),
-    ['You bookmarked two options.', 'Option one', 'Option three', 'Which one? Say its number.'],
+    ['You bookmarked two options.', 'Option one', 'Option three', 'Which one?'],
   );
   assert.equal(voicePhase(c.getState()), 'waiting');
   assert.equal(c.getState().agent, 'idle', 'nothing sent yet');
 
   const rec = record(gateway);
   talk('three');
-  await waitFor(() => last().startsWith('Going with option three'));
-  assert.equal(c.getState().ask?.phase, 'confirm');
+  assert.equal(c.getState().ask, null, 'the flow ends with the choice');
   await waitFor(() => rec.types().includes('turn_start'));
   const start = rec.events.find((e) => e.type === 'turn_start');
   assert.ok(start?.type === 'turn_start');
@@ -170,27 +169,51 @@ test('ask flow: question, then options one at a time with gaps; "bookmark" stars
   c.dispose();
 });
 
-test('ask flow: "no" during the read-back cancels; "stop" goes quiet; a tap answers at once', async () => {
+test('ask flow: "pick" while an option plays sends it; stray words and echo while reading resume playback', async () => {
+  const gateway = new MockGateway({ stepMs: 0, toolMs: 0, connectMs: 0 });
+  const speechIn = new FakeSpeechInput();
+  const speechOut = new FakeSpeechOutput(30); // options take a while to read, so we can talk over them
+  const c = new AppController({ gateway, speechIn, speechOut, initialMode: 'voice', progressUpdates: false, askGapMs: 40 });
+  await c.start();
+  const last = () => speechOut.spoken.at(-1) ?? '';
+  c.submit('the checkout tests are flaky', 'text');
+  await waitFor(() => c.getState().ask !== null);
+  speechOut.finish(); // skip the voice text
+  await waitFor(() => last().startsWith('Option one:') && c.getState().announcement !== null);
+
+  // Our own audio says "two" (as in "Option two") — or the user mumbles: ignored, the option resumes.
+  speechIn.say('two');
+  assert.equal(c.getState().mic, 'listening', 'barge-in paused playback');
+  assert.ok(speechOut.paused);
+  speechIn.stop();
+  assert.ok(!speechOut.paused, 'false alarm: playback resumed');
+  assert.equal(c.getState().ask?.phase, 'reading');
+  await waitFor(() => last().startsWith('Option two:'));
+
+  // Echo in front of the word still works.
+  await waitFor(() => c.getState().mic === 'armed');
+  const rec = record(gateway);
+  speechIn.say('retry the confirm click pick');
+  speechIn.stop();
+  assert.equal(c.getState().ask, null, 'pick ends the flow');
+  await waitFor(() => rec.types().includes('turn_start'));
+  const start = rec.events.find((e) => e.type === 'turn_start');
+  assert.ok(start?.type === 'turn_start' && /option 2: Retry the confirm click$/.test(start.prompt));
+  await waitFor(() => c.getState().agent === 'idle');
+  c.dispose();
+});
+
+test('ask flow: "stop" goes quiet; a tap answers at once', async () => {
   const gateway = new MockGateway({ stepMs: 0, toolMs: 0, connectMs: 0 });
   const speechIn = new FakeSpeechInput();
   const speechOut = new FakeSpeechOutput(0);
   const c = new AppController({ gateway, speechIn, speechOut, initialMode: 'voice', progressUpdates: false, askGapMs: 40 });
   await c.start();
   const last = () => speechOut.spoken.at(-1) ?? '';
-  const talk = (text: string) => {
-    speechIn.say(text);
-    speechIn.stop();
-  };
   c.submit('the checkout tests are flaky', 'text');
   await waitFor(() => last().startsWith('Option one:'));
-  talk('two'); // a number mid-reading chooses straight away
-  await waitFor(() => last().startsWith('Going with option two'));
-  talk('no');
-  await waitFor(() => c.getState().ask?.phase === 'choosing');
-  assert.equal(last(), 'Okay. Which one? Say its number, or repeat.');
-  talk('repeat');
-  await waitFor(() => last().startsWith('Option one:'));
-  talk('stop');
+  speechIn.say('stop');
+  speechIn.stop();
   await new Promise((r) => setTimeout(r, 100));
   assert.ok(last().startsWith('Option one:'), 'quiet after stop');
   assert.equal(c.getState().ask?.phase, 'choosing');
