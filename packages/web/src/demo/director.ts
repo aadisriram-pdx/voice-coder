@@ -7,8 +7,8 @@
  * app: the controller, the middleware and the agent behind the gateway.
  *
  * Script (DEMO_SCRIPT):
- *   1. Opening prompt: an F1 calendar + driver news app (dummy data); the
- *      agent offers three drivers to follow.
+ *   1. Opening prompt: an F1 calendar + driver news app; the agent offers
+ *      drivers to choose from.
  *   2. Every question the agent asks: bookmark options one and two while they
  *      are read, then pick: the dummy-data option if there is one (no real
  *      API calls in a demo), else the recommended one, else option one.
@@ -37,7 +37,7 @@ export const DEMO_SCRIPT: readonly DemoStep[] = [
   {
     kind: 'prompt',
     label: 'Opening prompt',
-    text: 'Build an app that tracks the Formula 1 calendar and all news articles about my favorite driver. Use dummy data, but give me three driver choices that you recommend I follow.',
+    text: 'Build an app that tracks the Formula 1 calendar and all news articles about my favorite driver. Give me some choices of drivers to choose from.',
   },
   { kind: 'prompt', label: 'Last race stats, with Peek', text: 'Add stats about the last race.', peek: true },
   { kind: 'prompt', label: 'Next race stats', text: 'Now add stats about the next race.' },

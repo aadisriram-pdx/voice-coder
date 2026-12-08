@@ -177,8 +177,8 @@ function f1Script(p: string): Script | null {
         { kind: 'tool', name: 'bash', args: { command: 'ls' }, output: '(empty workspace)' },
       ],
       final: {
-        text: 'Plan: a single-page **F1 tracker** with a season calendar and a news feed filtered to your driver, all from dummy data.\n\nThree drivers worth following:',
-        voice: "I'll build a single page Formula 1 tracker from dummy data, with the season calendar and news about your driver. Here are three drivers I'd recommend.",
+        text: 'Plan: a single-page **F1 tracker** with a season calendar and a news feed filtered to your driver.\n\nSome drivers to choose from:',
+        voice: "I'll build a single page Formula 1 tracker with the season calendar and news about your driver. Here are some drivers to choose from.",
       },
       question: F1_QUESTION,
     };
