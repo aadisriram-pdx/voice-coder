@@ -13,7 +13,7 @@ export type * from './model/types.ts';
 export { ModelError } from './model/types.ts';
 export { defaultTools, readTool, writeTool, editTool, bashTool, defineTool } from './tools/index.ts';
 export type { AgentTool, ToolContext, ToolResult } from './tools/index.ts';
-export { parseFinalMessage, toSpeakable, heuristicVoice } from './response/dual.ts';
+export { parseFinalMessage, toSpeakable, heuristicVoice, capVoice, MAX_VOICE_WORDS } from './response/dual.ts';
 export {
   parseQuestion,
   validateQuestion,

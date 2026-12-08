@@ -4,7 +4,7 @@
  * locally from the git-ignored repo-root .env — and listens on $PORT, 0.0.0.0.
  */
 import { mkdirSync } from 'node:fs';
-import { AgentSession, createAnthropicClient, isAnthropicEffort } from '@voice-coder/coding-agent';
+import { AgentSession, createAnthropicClient } from '@voice-coder/coding-agent';
 import { ConfigError, loadConfig } from './config.ts';
 import { createAppServer } from './server.ts';
 
@@ -19,11 +19,7 @@ try {
 mkdirSync(config.workspaceDir, { recursive: true });
 const session = new AgentSession({
   cwd: config.workspaceDir,
-  model: createAnthropicClient({
-    apiKey: config.anthropicApiKey,
-    ...(process.env.AGENT_MODEL ? { model: process.env.AGENT_MODEL } : {}),
-    ...(isAnthropicEffort(process.env.AGENT_EFFORT) ? { effort: process.env.AGENT_EFFORT } : {}),
-  }),
+  model: createAnthropicClient({ apiKey: config.anthropicApiKey, model: config.agentModel, effort: config.agentEffort }),
 });
 const app = createAppServer({
   accessToken: config.accessToken,
@@ -37,6 +33,7 @@ app.server.listen(Number(process.env.PORT) || config.port, '0.0.0.0', () => {
   const addr = app.server.address();
   const port = typeof addr === 'object' && addr ? addr.port : config.port;
   console.log(`Voice Coder on http://localhost:${port}  (workspace: ${config.workspaceDir})`);
+  console.log(`Agent: ${config.agentModel}, effort ${config.agentEffort}`);
   console.log(config.deepgramApiKey ? 'Speech: Deepgram' : 'Speech: browser fallback (no DEEPGRAM_API_KEY / DEEPGRAM_KEY in env or ~/.claude/settings.json)');
 });
 

@@ -17,7 +17,7 @@ import type {
 } from './model/types.ts';
 import { InvalidHistoryError, cloneHistory, validateHistory } from './history.ts';
 import { STEER_PREFIX, VOICE_REWRITE_QUESTION_NOTE, VOICE_REWRITE_SYSTEM_PROMPT, buildSystemPrompt } from './prompt.ts';
-import { heuristicVoice, parseFinalMessage, toSpeakable, type DualResponse } from './response/dual.ts';
+import { capVoice, heuristicVoice, parseFinalMessage, toSpeakable, type DualResponse } from './response/dual.ts';
 import { parseQuestion, type AgentQuestion } from './response/question.ts';
 import { defaultTools } from './tools/index.ts';
 import { errorMessage, type AgentTool } from './tools/types.ts';
@@ -290,7 +290,7 @@ export class AgentSession {
           maxTokens: 400,
           signal,
         });
-        const voice = toSpeakable(joinText(res.content));
+        const voice = capVoice(toSpeakable(joinText(res.content)));
         if (voice) return final(voice, 'rewrite');
       } catch {
         /* fall through to heuristic */

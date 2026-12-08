@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { DEFAULT_VOICE_FALLBACK, heuristicVoice, parseFinalMessage, toSpeakable } from '../src/response/dual.ts';
+import { capVoice, DEFAULT_VOICE_FALLBACK, heuristicVoice, MAX_VOICE_WORDS, parseFinalMessage, toSpeakable } from '../src/response/dual.ts';
 import { assertSpeakable } from './harness/assertions.ts';
 
 describe('parseFinalMessage', () => {
@@ -67,5 +67,39 @@ describe('heuristicVoice', () => {
     const v = heuristicVoice('word '.repeat(300));
     assert.ok(v.length <= 401);
     assertSpeakable(v);
+  });
+});
+
+describe('capVoice', () => {
+  const s = (n: number, w = 'word') => `${Array.from({ length: n }, () => w).join(' ')}.`;
+
+  it('leaves short replies alone and is idempotent', () => {
+    const v = 'Done. All tests pass.';
+    assert.equal(capVoice(v), v);
+    const long = [s(20), s(20), s(20)].join(' ');
+    assert.equal(capVoice(capVoice(long)), capVoice(long));
+  });
+
+  it('keeps whole sentences up to the limit', () => {
+    const out = capVoice([s(20, 'a'), s(20, 'b'), s(20, 'c')].join(' '), 45);
+    assert.equal(out, [s(20, 'a'), s(20, 'b')].join(' '));
+  });
+
+  it('always keeps a closing question', () => {
+    const out = capVoice([s(20, 'a'), s(20, 'b'), s(20, 'c'), 'Should I commit it?'].join(' '), 45);
+    assert.equal(out, [s(20, 'a'), s(20, 'b'), 'Should I commit it?'].join(' '));
+  });
+
+  it('cuts a single run-on sentence at the limit', () => {
+    const out = capVoice(s(80, 'x'), 50);
+    assert.equal(out.split(' ').length, 50);
+    assert.match(out, /\.$/);
+  });
+
+  it('is applied to the model voice channel', () => {
+    const raw = `<text_response>t</text_response><voice_response>${[s(30), s(30), 'Want me to continue?'].join(' ')}</voice_response>`;
+    const v = parseFinalMessage(raw).voice!;
+    assert.ok(v.split(/\s+/).length <= MAX_VOICE_WORDS);
+    assert.match(v, /Want me to continue\?$/);
   });
 });

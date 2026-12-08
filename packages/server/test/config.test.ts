@@ -29,6 +29,10 @@ describe('loadConfig', () => {
     assert.equal(d.port, 8787);
     assert.equal(d.deepgramApiKey, 'dg');
     assert.equal(d.workspaceLabel, 'mine');
+    assert.equal(c.agentModel, 'claude-sonnet-5-5');
+    assert.equal(c.agentEffort, 'high', 'the app runs Sonnet at high effort by default');
+    assert.equal(loadConfig({ APP_ACCESS_TOKEN: '0123456789abcdef', ANT_API_KEY: 'k', AGENT_EFFORT: 'max' }, { settingsPath: none }).agentEffort, 'max');
+    assert.throws(() => loadConfig({ APP_ACCESS_TOKEN: '0123456789abcdef', ANT_API_KEY: 'k', AGENT_EFFORT: 'turbo' }, { settingsPath: none }), /AGENT_EFFORT/);
     assert.match(d.workspaceDir, /\/workspace$/);
   });
 });
