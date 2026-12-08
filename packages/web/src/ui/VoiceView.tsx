@@ -1,0 +1,134 @@
+import { useMemo } from 'react';
+import { voicePhase, type AppController, type AppState, type VoicePhase } from '../app/controller.ts';
+import { buildKaraoke } from '../conversation/karaoke.ts';
+import { Icon, STATUS_LABEL, Wave, WorkspacePill } from './bits.tsx';
+import { Karaoke } from './Karaoke.tsx';
+import { useOrbButton } from './hooks.ts';
+
+const ORB: Record<VoicePhase, { icon: string; caption: string }> = {
+  offline: { icon: 'ph-plugs', caption: 'Connecting…' },
+  idle: { icon: 'ph-microphone', caption: 'Tap to talk' },
+  waiting: { icon: 'ph-microphone', caption: 'Tap to answer' },
+  listening: { icon: 'ph-microphone', caption: 'Listening… tap to send' },
+  speaking: { icon: 'ph-pause', caption: 'Tap to pause' },
+  paused: { icon: 'ph-play', caption: 'Tap to resume' },
+  working: { icon: 'ph-microphone', caption: 'Tap to steer' },
+};
+
+const NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six'];
+
+export function VoiceView({ state, controller, lyricSize = 30 }: { state: AppState; controller: AppController; lyricSize?: number }) {
+  const phase = voicePhase(state);
+  const orb = useOrbButton(controller);
+  const lines = useMemo(() => buildKaraoke(state.conversation.items, state.playback), [state.conversation.items, state.playback]);
+  const compact = state.peek && state.peekStyle === 'split';
+  const fontSize = Math.round(lyricSize * (compact ? 0.72 : 1));
+  const q = state.question?.question;
+  const showWait = phase === 'waiting' && !!q && !compact;
+  const ringsOn = phase === 'listening' || phase === 'waiting' || phase === 'speaking';
+  const running = state.agent === 'running';
+
+  return (
+    <div className="voice-layer" data-testid="voice-view" data-phase={phase} inert={state.mode === 'text' || (state.peek && state.peekStyle !== 'split')}>
+      <div className="voice-top">
+        <WorkspacePill state={state} />
+        <span className="grow" />
+        <button className="btn btn-secondary pill-btn" data-testid="peek-toggle" onClick={() => controller.togglePeek()}>
+          <Icon name={compact ? 'ph-eye-slash' : 'ph-eye'} />
+          {compact ? 'Close' : 'Peek'}
+        </button>
+      </div>
+
+      <div className="voice-status">
+        <Wave phase={phase} />
+        <span data-testid="status">{phase === 'listening' && state.partial ? `“${state.partial}”` : STATUS_LABEL[phase]}</span>
+        <span className="grow" />
+        <button className="tag tag-outline speed" data-testid="speed" onClick={() => controller.cycleSpeed()} aria-label="Playback speed">
+          {state.speed}×
+        </button>
+      </div>
+
+      <Karaoke lines={lines} fontSize={fontSize} anchor={compact ? 0.19 : 0.3} />
+
+      {state.notice && (
+        <p className="voice-notice" role="status" data-testid="notice">
+          {state.notice}
+        </p>
+      )}
+
+      {showWait && q && (
+        <div className="wait-panel" data-testid="wait-panel">
+          <div className="wait-hint">
+            <Icon name="ph-ear" />
+            <span>
+              Say {q.options.map((_, i) => NUMBER_WORDS[i] ?? String(i + 1)).join(', ').replace(/, ([^,]*)$/, ' or $1')} — or tap
+            </span>
+          </div>
+          {q.options.map((o, i) => (
+            <button key={o.label} className="wait-option" data-testid="wait-option" data-n={i + 1} onClick={() => controller.answer({ kind: 'option', index: i }, 'tap')}>
+              <span className="wait-num">{i + 1}</span>
+              <span className="wait-text">
+                <span className="wait-label">{o.label}</span>
+                <span className="wait-sub">{[o.recommended ? 'Recommended' : '', o.description ?? ''].filter(Boolean).join(' · ')}</span>
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <div className="voice-controls">
+        <div className="side-ctl">
+          <button className="btn btn-secondary round-btn" data-testid="to-text" aria-label="Type" onClick={() => controller.setMode('text')}>
+            <Icon name="ph-keyboard" />
+          </button>
+          <span>Type</span>
+        </div>
+        <div className="orb-wrap">
+          <div className="orb">
+            {ringsOn && (
+              <div className="orb-rings" data-cadence={phase === 'speaking' ? 'slow' : 'fast'}>
+                <span />
+                <span />
+                <span />
+              </div>
+            )}
+            <button
+              className="orb-btn"
+              data-testid="orb"
+              aria-label={ORB[phase].caption}
+              aria-pressed={state.mic === 'listening'}
+              disabled={phase === 'offline'}
+              {...orb}
+            >
+              <Icon name={ORB[phase].icon} />
+            </button>
+          </div>
+          <span className="orb-caption">{ORB[phase].caption}</span>
+        </div>
+        <div className="side-ctl">
+          {running ? (
+            <>
+              <button className="btn btn-secondary round-btn" data-testid="stop" aria-label="Stop" onClick={() => controller.abort()}>
+                <Icon name="ph-stop" />
+              </button>
+              <span>Stop</span>
+            </>
+          ) : (
+            <>
+              <button
+                className="btn btn-secondary round-btn"
+                data-testid="skip"
+                aria-label="Skip"
+                disabled={phase !== 'speaking' && phase !== 'paused'}
+                onClick={() => controller.skip()}
+              >
+                <Icon name="ph-skip-forward" />
+              </button>
+              <span>Skip</span>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

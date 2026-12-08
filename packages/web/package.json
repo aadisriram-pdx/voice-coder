@@ -1,0 +1,34 @@
+{
+  "name": "@voice-coder/web",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Web front end for Voice Coder, rendered inside a 6-inch phone frame to demo the mobile app.",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/unit/**/*.test.ts\"",
+    "test:e2e": "playwright test"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "dependencies": {
+    "@phosphor-icons/web": "^2.1.1",
+    "dompurify": "^3.3.0",
+    "marked": "^18.0.0",
+    "react": "^19.3.0",
+    "react-dom": "^19.3.0"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.0",
+    "@types/node": "^22.0.0",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "typescript": "^5.8.0",
+    "vite": "^8.0.0"
+  }
+}
