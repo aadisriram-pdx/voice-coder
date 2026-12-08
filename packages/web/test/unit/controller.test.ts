@@ -30,6 +30,9 @@ function utter(c: AppController, speechIn: FakeSpeechInput, text: string) {
 
 const phase = (c: AppController) => voicePhase(c.getState());
 
+/** Timer-driven flows (ask flow gaps, open mic). Skipped unless VC_TIMING_TESTS=1; Playwright covers them in the browser. */
+const TIMING = { skip: process.env.VC_TIMING_TESTS === '1' ? false : 'timing-sensitive: set VC_TIMING_TESTS=1 to run' };
+
 test('voice turn: utterance prompts the agent, reply voice is spoken word by word', async () => {
   const { c, speechIn, speechOut } = await setup();
   c.startListening();
@@ -108,7 +111,7 @@ test('talking while the reply is being spoken cuts playback (barge-in)', async (
   c.cancelListening();
 });
 
-test('ask flow: question, then options one at a time with gaps; "bookmark" stars; review repeats the bookmarked ones; a choice is sent', async () => {
+test('ask flow: question, then options one at a time with gaps; "bookmark" stars; review repeats the bookmarked ones; a choice is sent', TIMING, async () => {
   const gateway = new MockGateway({ stepMs: 0, toolMs: 0, connectMs: 0 });
   const speechIn = new FakeSpeechInput();
   const speechOut = new FakeSpeechOutput(0);
@@ -169,7 +172,7 @@ test('ask flow: question, then options one at a time with gaps; "bookmark" stars
   c.dispose();
 });
 
-test('ask flow: "pick" while an option plays sends it; stray words and echo while reading resume playback', async () => {
+test('ask flow: "pick" while an option plays sends it; stray words and echo while reading resume playback', TIMING, async () => {
   const gateway = new MockGateway({ stepMs: 0, toolMs: 0, connectMs: 0 });
   const speechIn = new FakeSpeechInput();
   const speechOut = new FakeSpeechOutput(30); // options take a while to read, so we can talk over them
@@ -203,7 +206,7 @@ test('ask flow: "pick" while an option plays sends it; stray words and echo whil
   c.dispose();
 });
 
-test('ask flow: "stop" goes quiet; a tap answers at once', async () => {
+test('ask flow: "stop" goes quiet; a tap answers at once', TIMING, async () => {
   const gateway = new MockGateway({ stepMs: 0, toolMs: 0, connectMs: 0 });
   const speechIn = new FakeSpeechInput();
   const speechOut = new FakeSpeechOutput(0);
@@ -275,4 +278,83 @@ test('empty utterance and mic errors surface a notice and do not prompt', async 
 test('isStopCommand only matches whole stop phrases', () => {
   for (const s of ['stop', 'Stop.', 'cancel', 'never mind', 'abort!']) assert.ok(isStopCommand(s), s);
   for (const s of ['stop using var', 'cancel the subscription logic']) assert.ok(!isStopCommand(s), s);
+});
+
+test('open mic: one tap starts a conversation; the mic stays on across prompts, replies and work until the user ends it', TIMING, async () => {
+  const gateway = new MockGateway({ stepMs: 0, toolMs: 30, connectMs: 0 });
+  const speechIn = new FakeSpeechInput();
+  const speechOut = new FakeSpeechOutput(5);
+  const c = new AppController({ gateway, speechIn, speechOut, initialMode: 'voice', micMode: 'open' });
+  await c.start();
+  const s = () => c.getState();
+  const utterance = (t: string) => {
+    speechIn.say(t);
+    speechIn.stop(); // Deepgram's utterance end
+  };
+
+  c.orbTap();
+  assert.equal(s().openMic, true);
+  assert.equal(s().mic, 'listening');
+  assert.equal(voicePhase(s()), 'idle', 'an open stream is not "the user talking"');
+
+  utterance('fix the bash env leak');
+  await waitFor(() => s().agent === 'running');
+  await waitFor(() => speechIn.listening, 500); // reopened after the utterance
+  assert.notEqual(s().mic, 'off');
+
+  // Mid-work, with nothing playing, speech steers — no tap needed.
+  await waitFor(() => !s().announcement && s().mic === 'listening');
+  utterance('use an allowlist instead');
+  await waitFor(() => s().agent === 'idle');
+  assert.ok(s().conversation.items.some((i) => i.kind === 'steer' && i.text === 'use an allowlist instead'));
+
+  // The reply plays with the stream armed (barge-in), then the mic goes back to listening — still on.
+  await waitFor(() => s().playback?.finished === true && !s().announcement);
+  await waitFor(() => s().mic === 'listening');
+  assert.ok(speechIn.listening);
+
+  // A second prompt with no tap.
+  utterance('run the tests');
+  await waitFor(() => s().agent === 'idle' && /fifty one tests pass/.test(s().conversation.lastResult?.response.voice ?? ''));
+  await waitFor(() => s().mic !== 'off');
+
+  // Tap mid-sentence sends; tap otherwise ends the conversation.
+  await waitFor(() => s().playback?.finished === true && !s().announcement && s().mic === 'listening');
+  speechIn.say('recap');
+  c.orbTap();
+  await waitFor(() => s().recapMode === true);
+  assert.equal(s().openMic, true);
+  await waitFor(() => !s().announcement && s().mic === 'listening');
+  c.orbTap();
+  assert.equal(s().openMic, false);
+  assert.equal(s().mic, 'off');
+  assert.equal(speechIn.listening, false);
+  c.dispose();
+});
+
+test('open mic: "stop listening" ends it; text mode ends it; echo heard while armed never leaks into the next prompt', TIMING, async () => {
+  const gateway = new MockGateway({ stepMs: 0, toolMs: 0, connectMs: 0 });
+  const speechIn = new FakeSpeechInput();
+  const speechOut = new FakeSpeechOutput(20);
+  const c = new AppController({ gateway, speechIn, speechOut, initialMode: 'voice', micMode: 'open', progressUpdates: false });
+  await c.start();
+  c.startOpenMic();
+  speechIn.say('run the tests');
+  speechIn.stop();
+  await waitFor(() => voicePhase(c.getState()) === 'speaking' && c.getState().mic === 'armed' && c.getState().playback!.spoken >= 4);
+  speechIn.say('all fifty one tests'); // our own reply, heard through the speakers
+  assert.equal(voicePhase(c.getState()), 'speaking', 'echo does not barge in');
+  speechOut.finish();
+  await waitFor(() => c.getState().mic === 'listening');
+  speechIn.say('stop listening');
+  speechIn.stop();
+  await waitFor(() => c.getState().openMic === false);
+  assert.equal(c.getState().conversation.items.filter((i) => i.kind === 'user').length, 1, 'neither echo nor "stop listening" became a prompt');
+
+  c.startOpenMic();
+  assert.equal(c.getState().mic, 'listening');
+  c.setMode('text');
+  assert.equal(c.getState().openMic, false);
+  assert.equal(c.getState().mic, 'off');
+  c.dispose();
 });

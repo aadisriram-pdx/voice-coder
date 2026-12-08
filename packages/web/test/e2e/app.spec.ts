@@ -4,7 +4,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 
-const APP = '/?gateway=mock&speech=fake&fast=1&progress=0';
+const APP = '/?gateway=mock&speech=fake&fast=1&progress=0&mic=ptt';
 
 async function say(page: Page, text: string) {
   await page.getByTestId('orb').click(); // tap = start listening
@@ -246,7 +246,7 @@ test('barge-in: talking over a reply pauses it and sends the new request, hands-
 });
 
 test('progress: a prompt is acknowledged aloud at once, shown under the status', async ({ page }) => {
-  await page.goto('/?gateway=mock&speech=fake&fast=1');
+  await page.goto('/?gateway=mock&speech=fake&fast=1&mic=ptt');
   await say(page, 'please fix the bash env leak');
   await expect(page.getByTestId('announcement')).toHaveText('Working on fix the bash env leak now.');
   expect((await spoken(page))[0]).toBe('Working on fix the bash env leak now.');
@@ -254,7 +254,7 @@ test('progress: a prompt is acknowledged aloud at once, shown under the status',
 });
 
 test('recap in voice mode: instant, spoken, and "done" returns', async ({ page }) => {
-  await page.goto('/?gateway=mock&speech=fake&fast=1&progress=0');
+  await page.goto('/?gateway=mock&speech=fake&fast=1&progress=0&mic=ptt');
   await say(page, 'run the tests');
   await expect(phase(page)).toHaveAttribute('data-phase', 'speaking');
   await finishSpeech(page);
@@ -264,4 +264,34 @@ test('recap in voice mode: instant, spoken, and "done" returns', async ({ page }
   await page.evaluate(() => window.__vc!.speechOut.finish());
   await say(page, 'done');
   await expect(page.getByTestId('recap-mode')).toHaveCount(0);
+});
+
+test('open mic (default): one tap, then talk turn after turn without touching the screen; tap to end', async ({ page }) => {
+  await page.goto('/?gateway=mock&speech=fake&fast=1&progress=0');
+  const utter = (t: string) =>
+    page.evaluate((text) => {
+      window.__vc!.speechIn.say(text);
+      window.__vc!.speechIn.stop(); // Deepgram's utterance end
+    }, t);
+  const listening = () => page.evaluate(() => window.__vc!.speechIn.listening);
+  await expect(page.getByTestId('orb-caption')).toHaveText('Tap to start talking');
+  await page.getByTestId('orb').click();
+  await expect(page.getByTestId('orb-caption')).toHaveText('Mic on · tap to end');
+  await expect(page.getByTestId('status')).toHaveText('Listening');
+
+  await utter('run the tests');
+  await expect(phase(page)).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 });
+  expect(await listening()).toBe(true); // armed while the reply plays
+  await finishSpeech(page);
+  await expect(page.getByTestId('status')).toHaveText('Listening');
+
+  await utter('fix the bash env leak'); // no tap
+  await expect(page.getByTestId('msg-user').or(page.locator('[data-testid=karaoke-line][data-kind=you]')).last()).toContainText('fix the bash env leak');
+  await expect(phase(page)).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 });
+  await finishSpeech(page);
+  await expect.poll(listening).toBe(true);
+
+  await page.getByTestId('orb').click();
+  await expect(page.getByTestId('orb-caption')).toHaveText('Tap to start talking');
+  expect(await listening()).toBe(false);
 });

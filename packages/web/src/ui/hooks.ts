@@ -20,6 +20,10 @@ export function useOrbButton(c: AppController) {
     (e: React.PointerEvent) => {
       e.preventDefault();
       downAt.current = performance.now();
+      if (c.getState().micMode === 'open') {
+        startedListening.current = false; // open mic: the orb is a plain toggle (start / send / end)
+        return;
+      }
       const phase = voicePhase(c.getState());
       startedListening.current = phase !== 'speaking' && phase !== 'paused' && phase !== 'listening' && phase !== 'offline';
       if (startedListening.current) c.startListening();

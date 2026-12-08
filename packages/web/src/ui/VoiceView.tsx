@@ -16,6 +16,14 @@ const ORB: Record<VoicePhase, { icon: string; caption: string }> = {
   working: { icon: 'ph-microphone', caption: 'Tap to steer' },
 };
 
+/** Open mic: the orb starts the conversation, sends mid-sentence, otherwise ends it. */
+function orbFor(state: AppState, phase: VoicePhase): { icon: string; caption: string } {
+  if (state.micMode !== 'open' || phase === 'offline') return ORB[phase];
+  if (!state.openMic) return { icon: 'ph-microphone', caption: 'Tap to start talking' };
+  if (phase === 'listening') return { icon: 'ph-paper-plane-tilt', caption: 'Tap to send' };
+  return { icon: 'ph-microphone-slash', caption: 'Mic on · tap to end' };
+}
+
 const NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six'];
 
 export function VoiceView({ state, controller, lyricSize = 30 }: { state: AppState; controller: AppController; lyricSize?: number }) {
@@ -27,8 +35,9 @@ export function VoiceView({ state, controller, lyricSize = 30 }: { state: AppSta
   const q = state.question?.question;
   const ask = state.ask;
   const showWait = !!q && !compact && (phase === 'waiting' || !!ask);
-  const ringsOn = phase === 'listening' || phase === 'waiting' || phase === 'speaking';
+  const ringsOn = state.openMic || phase === 'listening' || phase === 'waiting' || phase === 'speaking';
   const running = state.agent === 'running';
+  const orbLook = orbFor(state, phase);
 
   return (
     <div className="voice-layer" data-testid="voice-view" data-phase={phase} inert={state.mode === 'text' || (state.peek && state.peekStyle !== 'split')}>
@@ -43,7 +52,7 @@ export function VoiceView({ state, controller, lyricSize = 30 }: { state: AppSta
 
       <div className="voice-status">
         <Wave phase={phase} />
-        <span data-testid="status">{phase === 'listening' && state.partial ? `“${state.partial}”` : STATUS_LABEL[phase]}</span>
+        <span data-testid="status">{phase === 'listening' && state.partial ? `“${state.partial}”` : state.openMic && phase === 'idle' ? 'Listening' : STATUS_LABEL[phase]}</span>
         <span className="grow" />
         {state.recapMode && (
           <span className="tag tag-accent" data-testid="recap-mode">
@@ -128,15 +137,15 @@ export function VoiceView({ state, controller, lyricSize = 30 }: { state: AppSta
             <button
               className="orb-btn"
               data-testid="orb"
-              aria-label={ORB[phase].caption}
-              aria-pressed={state.mic === 'listening'}
+              aria-label={orbLook.caption}
+              aria-pressed={state.openMic || state.mic === 'listening'}
               disabled={phase === 'offline'}
               {...orb}
             >
-              <Icon name={ORB[phase].icon} />
+              <Icon name={orbLook.icon} />
             </button>
           </div>
-          <span className="orb-caption">{ORB[phase].caption}</span>
+          <span className="orb-caption" data-testid="orb-caption">{orbLook.caption}</span>
         </div>
         <div className="side-ctl">
           {running ? (
