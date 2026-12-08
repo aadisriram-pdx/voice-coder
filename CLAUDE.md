@@ -8,7 +8,8 @@ Deploy target is Railway. Background: https://railway.com/guides/vibe-coding-dep
 - Never commit `.env` or `.env.*`. `.env.example` is the only env file in git and lists variable **names only**, no values.
 - Add every new variable to `.env.example` with a one-line comment.
 - Tests use obviously fake values. A line that must contain a key-shaped fixture carries `// rules:allow no-secrets (reason)`.
-- Child processes the agent spawns must not inherit secret env vars (open item: bash tool scrubbing, see the coding-agent contract).
+- Child processes the agent spawns must not inherit secret env vars (`scrubEnv` in the bash tool drops *KEY/TOKEN/SECRET/PASSWORD/… names; covered by a test).
+- The app server never runs open: every API call and socket needs `APP_ACCESS_TOKEN`.
 
 ## 2. Dynamic port binding
 - Anything that serves HTTP listens on `Number(process.env.PORT)` and host `0.0.0.0`. A literal port is allowed only as a local-dev fallback on the same line (`Number(process.env.PORT) || 5173`).

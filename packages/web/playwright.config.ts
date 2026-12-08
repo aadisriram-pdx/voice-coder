@@ -14,11 +14,22 @@ export default defineConfig({
     viewport: { width: 1280, height: 960 },
     launchOptions: executablePath ? { executablePath } : {},
   },
-  webServer: {
-    command: 'npm run build && npm run preview',
-    url: 'http://localhost:4173',
-    reuseExistingServer: !process.env.CI,
-    env: { PORT: '4173' },
-    timeout: 60_000,
-  },
+  webServer: [
+    // The built app with the in-browser mock agent (app.spec.ts uses ?gateway=mock).
+    {
+      command: 'npm run build && npm run preview',
+      url: 'http://localhost:4173',
+      reuseExistingServer: !process.env.CI,
+      env: { PORT: '4173' },
+      timeout: 60_000,
+    },
+    // The real app server (real agent session + tools, fake model) serving the same build (real-server.spec.ts).
+    {
+      command: 'node ../server/test/fixtures/fake-app.ts',
+      url: 'http://localhost:4180/healthz',
+      reuseExistingServer: !process.env.CI,
+      env: { PORT: '4180' },
+      timeout: 30_000,
+    },
+  ],
 });
