@@ -96,6 +96,8 @@ describe('Anthropic adapter', () => {
     await createAnthropicClient({ apiKey: 'k', baseUrl, effort: 'high' }).complete({ system: 's', messages: [], tools: [] });
     assert.deepEqual(body.output_config, { effort: 'high' });
     assert.throws(() => createAnthropicClient({ apiKey: 'k', effort: 'turbo' as never }), /invalid effort/);
+    await createAnthropicClient({ apiKey: 'k', baseUrl, effort: null }).complete({ system: 's', messages: [], tools: [] });
+    assert.equal(body.output_config, undefined, 'effort: null omits output_config (e.g. Haiku recaps)');
   });
 
   it('throws ModelError with status on non-2xx', async () => {

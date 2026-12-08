@@ -18,8 +18,16 @@
  *   first speech that is not the agent's own echo pauses playback and becomes a
  *   normal utterance (routed as above). Nothing real said -> playback resumes.
  *
+ * Middleware (@voice-coder/middleware), deterministic and checked first:
+ *   "Claude recap" / "recap" -> instant recap of the last 3 turns (Haiku text
+ *   if prefetched, else built from the turns' voice replies); each further
+ *   "recap" goes one turn back (next step precomputed); "done" returns.
+ *   Prompts to the agent -> "Working on <gist> now." immediately, then the
+ *   latest update after every 5 s of silence until the reply arrives.
+ *   Middleware speech is an "announcement": spoken, interruptible, not karaoke.
+ *
  * Peek shows the transcript over voice mode without touching playback.
- * Text mode never speaks.
+ * Text mode never speaks (recaps appear as notes).
  */
 
 import type { AgentGateway, ConnectionState, GatewayEvent, QuestionAnswer, SessionState } from '../gateway/types.ts';
@@ -37,6 +45,7 @@ import {
   type ReplyItem,
 } from '../conversation/conversation.ts';
 import type { Playback } from '../conversation/karaoke.ts';
+import { parseCommand, ProgressLoop, RecapBook, type RecapSummarizer } from '@voice-coder/middleware';
 
 export type Mode = 'voice' | 'text';
 /** armed = open during playback, waiting for the user to barge in. */
@@ -69,13 +78,18 @@ export interface AppState {
   peekStyle: PeekStyle;
   /** Reply whose question is waiting for an answer. */
   question: ReplyItem | null;
+  /** Middleware speech playing right now (progress update, recap). */
+  announcement: string | null;
+  /** In recap mode: "recap" steps back, "done" returns. */
+  recapMode: boolean;
 }
 
-export type VoicePhase = 'offline' | 'listening' | 'paused' | 'speaking' | 'working' | 'waiting' | 'idle';
+export type VoicePhase = 'offline' | 'listening' | 'announcing' | 'paused' | 'speaking' | 'working' | 'waiting' | 'idle';
 
 export function voicePhase(s: AppState): VoicePhase {
   if (s.connection !== 'connected') return 'offline';
   if (s.mic === 'listening') return 'listening';
+  if (s.announcement) return 'announcing';
   if (s.playback && !s.playback.finished) return s.playback.paused ? 'paused' : 'speaking';
   if (s.agent === 'running') return 'working';
   if (s.question) return 'waiting';
@@ -94,6 +108,15 @@ export interface AppControllerDeps {
   peekStyle?: PeekStyle;
   /** Keep the mic armed while replies play so the user can interrupt (default true). */
   bargeIn?: boolean;
+  /** Fast-model recap text (server /api/recap). Without it recaps are deterministic only. */
+  recapSummarizer?: RecapSummarizer | null;
+  /** Speak "Working on…" and progress updates while the agent works (default true). */
+  progressUpdates?: boolean;
+  /** Silence before a progress update (default 5000 ms). */
+  progressIntervalMs?: number;
+  /** Progress ticker period; 0 = tests call pulse() themselves (default 500 ms). */
+  tickMs?: number;
+  now?: () => number;
 }
 
 const STOP_WORDS = /^(stop|cancel|abort|halt|never ?mind)[.!]?$/i;
@@ -102,7 +125,7 @@ export function isStopCommand(text: string): boolean {
   return STOP_WORDS.test(text.trim());
 }
 
-export type SubmitOutcome = 'prompted' | 'steered' | 'aborted' | 'answered' | 'ignored';
+export type SubmitOutcome = 'prompted' | 'steered' | 'aborted' | 'answered' | 'command' | 'ignored';
 
 export class AppController {
   #gw: AgentGateway;
@@ -117,12 +140,27 @@ export class AppController {
   #playedWords: string[] = [];
   /** The current listening session started as a barge-in (playback is paused under it). */
   #barged = false;
+  #book: RecapBook;
+  #progress: ProgressLoop;
+  #now: () => number;
+  #tickMs: number;
+  #progressUpdates: boolean;
+  #ticker: ReturnType<typeof setInterval> | null = null;
+  #announceSeq = 0;
+  #announcementPaused = false;
+  /** turnId -> prompt, for the recap turn log. */
+  #prompts = new Map<string, string>();
 
   constructor(deps: AppControllerDeps) {
     this.#gw = deps.gateway;
     this.#in = deps.speechIn;
     this.#out = deps.speechOut;
     this.#bargeIn = deps.bargeIn ?? true;
+    this.#book = new RecapBook({ summarizer: deps.recapSummarizer ?? null });
+    this.#progress = new ProgressLoop({ intervalMs: deps.progressIntervalMs ?? 5000 });
+    this.#now = deps.now ?? (() => Date.now());
+    this.#tickMs = deps.tickMs ?? 500;
+    this.#progressUpdates = deps.progressUpdates ?? true;
     this.#state = {
       mode: deps.initialMode ?? 'voice',
       connection: this.#gw.connection,
@@ -138,6 +176,8 @@ export class AppController {
       peek: false,
       peekStyle: deps.peekStyle ?? 'pulldown',
       question: null,
+      announcement: null,
+      recapMode: false,
     };
     this.#unsubs.push(
       this.#gw.subscribe((e) => this.#onGateway(e)),
@@ -153,10 +193,24 @@ export class AppController {
   };
 
   async start(): Promise<void> {
+    if (this.#tickMs > 0 && !this.#ticker) {
+      this.#ticker = setInterval(() => this.pulse(), this.#tickMs);
+      (this.#ticker as { unref?: () => void }).unref?.(); // Node (tests): never keeps the process alive
+    }
     await this.#gw.connect();
   }
 
+  /** One progress-loop tick: says the latest update after enough silence (voice mode only). */
+  pulse(): void {
+    if (this.#state.mode !== 'voice' || !this.#progressUpdates) return;
+    const silent = !this.#audible() && this.#state.mic !== 'listening';
+    const say = this.#progress.tick(this.#now(), silent);
+    if (say) void this.#announce(say);
+  }
+
   dispose(): void {
+    if (this.#ticker) clearInterval(this.#ticker);
+    this.#ticker = null;
     this.#unsubs.forEach((u) => u());
     this.#gw.dispose();
     this.#in.cancel();
@@ -167,7 +221,10 @@ export class AppController {
 
   setMode(mode: Mode): void {
     if (mode === this.#state.mode) return;
-    if (mode === 'text') this.#finishPlayback();
+    if (mode === 'text') {
+      this.#finishPlayback();
+      this.#stopAnnouncement();
+    }
     this.#set({ mode, peek: false });
   }
 
@@ -223,6 +280,9 @@ export class AppController {
       case 'listening':
         this.stopListening();
         return;
+      case 'announcing':
+        this.startListening(); // the user wins: cut the update and listen
+        return;
       case 'offline':
         return;
       default:
@@ -235,6 +295,7 @@ export class AppController {
   startListening(): void {
     if (this.#state.mic === 'listening') return;
     if (isSpeaking(this.#state)) this.#finishPlayback();
+    this.#stopAnnouncement();
     if (this.#state.mic === 'armed') this.#in.cancel();
     this.#barged = false;
     this.#set({ mic: 'listening', partial: '', notice: null });
@@ -263,6 +324,23 @@ export class AppController {
   submit(raw: string, via: InputVia): SubmitOutcome {
     const text = raw.trim();
     if (!text) return 'ignored';
+    // Built-in commands first: answered on the client, never sent to the agent.
+    const cmd = parseCommand(text);
+    if (cmd?.kind === 'recap') return this.#recap();
+    if (this.#book.inRecap) {
+      if (cmd?.kind === 'done') {
+        this.#book.end();
+        this.#set({ recapMode: false });
+        void this.#announce('Okay, back to now.');
+        return 'command';
+      }
+      if (cmd?.kind === 'rewind') {
+        void this.#announce("Rewind isn't built yet. Say recap to keep going back, or done.");
+        return 'command';
+      }
+      this.#book.end(); // anything else leaves recap mode and is routed normally
+      this.#set({ recapMode: false });
+    }
     if (this.#state.connection !== 'connected') {
       this.#set({ notice: 'Not connected to the agent.' });
       return 'ignored';
@@ -276,8 +354,18 @@ export class AppController {
 
     this.#dispatch({ type: 'local_user', text, via });
     this.#set({ notice: null });
+    const working = this.#progress.onPrompt(text, this.#now());
     this.#gw.prompt(text).catch((err: unknown) => this.#fail(err));
+    if (this.#progressUpdates) void this.#announce(working);
     return 'prompted';
+  }
+
+  #recap(): SubmitOutcome {
+    const r = this.#book.inRecap ? this.#book.step() : this.#book.start();
+    this.#dispatch({ type: 'local_note', label: 'Recap', text: r.text });
+    this.#set({ recapMode: true, notice: null });
+    void this.#announce(r.text);
+    return 'command';
   }
 
   /** Answer the open question (tap on an option card, or routed from submit). */
@@ -287,7 +375,10 @@ export class AppController {
     this.#finishPlayback();
     this.#dispatch({ type: 'local_answer', turnId: q.turnId, answer, via });
     this.#set({ notice: null });
+    const label = answer.kind === 'option' ? (q.question?.options[answer.index]?.label ?? 'that') : answer.text;
+    const working = this.#progress.onPrompt(label, this.#now());
     this.#gw.answer(q.turnId, answer).catch((err: unknown) => this.#fail(err));
+    if (this.#progressUpdates) void this.#announce(working);
     return 'answered';
   }
 
@@ -302,7 +393,17 @@ export class AppController {
       this.#set({ connection: e.state, workspaceLabel: this.#gw.workspaceLabel, agent: this.#gw.sessionState });
       return;
     }
-    if (e.type === 'turn_start') this.#finishPlayback();
+    if (e.type === 'turn_start') {
+      this.#finishPlayback();
+      this.#prompts.set(e.turnId, e.prompt);
+    }
+    if (e.type === 'turn_end') {
+      this.#stopAnnouncement(); // the reply takes over from progress updates
+      const r = e.result;
+      this.#book.record({ turnId: r.turnId, prompt: this.#prompts.get(r.turnId) ?? '', voice: r.response.voice, status: r.status });
+      this.#prompts.delete(r.turnId);
+    }
+    this.#progress.onEvent(e);
     this.#dispatch(e);
     this.#set({ agent: this.#gw.sessionState });
     if (e.type === 'turn_end' && this.#state.mode === 'voice' && this.#state.mic !== 'listening') {
@@ -330,7 +431,7 @@ export class AppController {
         if (mic === 'armed') {
           // An utterance ended without real speech (echo / noise): stay armed while the reply plays.
           this.#set({ mic: 'off', partial: '' });
-          if (isSpeaking(this.#state) && !this.#state.playback?.paused) this.#arm();
+          if (this.#audible() && !this.#state.playback?.paused && !this.#announcementPaused) this.#arm();
           return;
         }
         const barged = this.#barged;
@@ -338,12 +439,17 @@ export class AppController {
         this.#set({ mic: 'off', partial: '' });
         const text = e.text.trim();
         if (!text || (barged && this.#isEcho(text))) {
-          if (barged && this.#state.playback?.paused) this.togglePause(); // false alarm: carry on
+          if (barged && this.#announcementPaused) {
+            this.#announcementPaused = false; // false alarm: carry on
+            this.#out.resume();
+            this.#arm();
+          } else if (barged && this.#state.playback?.paused) this.togglePause();
           else if (!barged) this.#set({ notice: "Didn't catch that." });
           return;
         }
         if (barged) {
           this.#finishPlayback();
+          this.#stopAnnouncement();
           // "stop" over a reply means stop talking (and stop work, if any) — never a prompt.
           if (isStopCommand(text)) {
             if (this.#gw.sessionState === 'running') this.abort();
@@ -375,6 +481,9 @@ export class AppController {
     if (p && !p.finished && !p.paused) {
       this.#out.pause();
       this.#set({ playback: { ...p, paused: true } });
+    } else if (this.#state.announcement && !this.#announcementPaused) {
+      this.#out.pause();
+      this.#announcementPaused = true;
     }
     this.#barged = true;
     this.#set({ mic: 'listening', partial: text, notice: null });
@@ -386,7 +495,44 @@ export class AppController {
     const reply = this.#playingReply();
     if (reply?.question && text.trim().split(/\s+/).length <= 4 && parseAnswer(text, reply.question).kind === 'option') return false;
     const p = this.#state.playback;
-    return isLikelyEcho(text, recentlyPlayed(this.#playedWords, p?.spoken ?? -1));
+    // Announcements report no word progress: treat all of their words as possibly heard.
+    const spoken = this.#state.announcement ? this.#playedWords.length : (p?.spoken ?? -1);
+    return isLikelyEcho(text, recentlyPlayed(this.#playedWords, spoken));
+  }
+
+  /** Something the app is saying right now (reply or announcement). */
+  #audible(): boolean {
+    return isSpeaking(this.#state) || !!this.#state.announcement;
+  }
+
+  /**
+   * Middleware speech: progress updates, recaps, acknowledgements. Voice mode
+   * only. Replaces any earlier announcement and the reply's playback (the user
+   * asked for it, or nothing was playing). Barge-in applies as for replies.
+   */
+  async #announce(text: string) {
+    if (this.#state.mode !== 'voice' || !this.#out.supported || !text.trim()) return;
+    this.#finishPlayback();
+    this.#stopAnnouncement();
+    const seq = ++this.#announceSeq;
+    this.#announcementPaused = false;
+    this.#playedWords = splitWords(text);
+    this.#set({ announcement: text });
+    if (this.#state.mic === 'off') this.#arm();
+    await this.#out.speak(text, { rate: this.#state.speed });
+    if (seq !== this.#announceSeq) return;
+    this.#announcementPaused = false;
+    this.#set({ announcement: null });
+    if (!isSpeaking(this.#state)) this.#disarm();
+  }
+
+  #stopAnnouncement() {
+    if (!this.#state.announcement) return;
+    this.#announceSeq++;
+    this.#announcementPaused = false;
+    this.#out.cancel();
+    this.#set({ announcement: null });
+    if (!isSpeaking(this.#state)) this.#disarm();
   }
 
   #playingReply(): ReplyItem | null {

@@ -41,6 +41,7 @@ export const STATUS_LABEL: Record<VoicePhase, string> = {
   listening: 'Listening',
   paused: 'Paused',
   speaking: 'Speaking',
+  announcing: 'Update',
   working: 'Working',
   waiting: 'Waiting for you',
   idle: 'Ready',

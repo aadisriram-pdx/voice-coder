@@ -1,0 +1,91 @@
+/**
+ * The web host over real HTTP: auth, config (agent URL + which helpers are
+ * on), Deepgram token minting (injected minter), recap summaries (fake model),
+ * static serving with SPA fallback, and graceful "off" states.
+ */
+import assert from 'node:assert/strict';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, before, describe, it } from 'node:test';
+import type { ModelClient } from '@voice-coder/coding-agent';
+import { createRecapSummarizer, createWebHost, type WebHost } from '../src/index.ts';
+
+const CODE = 'host-access-code-0123456789';
+const auth = { Authorization: `Bearer ${CODE}` };
+const dirs: string[] = [];
+
+async function start(opts: { deepgram?: boolean; recap?: boolean } = {}) {
+  const dist = mkdtempSync(join(tmpdir(), 'vc-host-'));
+  dirs.push(dist);
+  mkdirSync(join(dist, 'assets'));
+  writeFileSync(join(dist, 'index.html'), '<!doctype html><title>Voice Coder</title>');
+  writeFileSync(join(dist, 'assets', 'app-1.js'), 'x');
+  let minted = 0;
+  const model: ModelClient = {
+    complete: async (req) => {
+      const body = req.messages[0]?.content[0];
+      const asked = body && body.type === 'text' ? [...body.text.matchAll(/User asked: (.+)/g)].map((m) => m[1]) : [];
+      return { content: [{ type: 'text', text: `**Recap:** you asked to ${asked.join(', then ')}.` }], stopReason: 'end_turn' };
+    },
+  };
+  const host: WebHost = createWebHost({
+    accessToken: CODE,
+    webDist: dist,
+    agentUrl: 'wss://agent.example.test',
+    deepgramToken: opts.deepgram === false ? null : async () => ({ accessToken: `jwt-${++minted}`, expiresIn: 60 }),
+    recap: opts.recap === false ? null : createRecapSummarizer(model),
+  });
+  await new Promise<void>((r) => host.server.listen(0, '127.0.0.1', r));
+  return { host, origin: `http://127.0.0.1:${(host.server.address() as AddressInfo).port}` };
+}
+
+after(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
+
+describe('web host', () => {
+  let s: Awaited<ReturnType<typeof start>>;
+  before(async () => (s = await start()));
+  after(() => s.host.close());
+
+  it('config tells the client where the agent is and what is available; needs the access code', async () => {
+    assert.equal((await fetch(`${s.origin}/api/config`)).status, 401);
+    assert.deepEqual(await (await fetch(`${s.origin}/api/config`, { headers: auth })).json(), { agentUrl: 'wss://agent.example.test', deepgram: true, recap: true });
+  });
+
+  it('mints a fresh short-lived Deepgram token per request, never cached', async () => {
+    const r1 = await fetch(`${s.origin}/api/deepgram/token`, { headers: auth });
+    assert.equal(r1.headers.get('cache-control'), 'no-store');
+    assert.deepEqual(await r1.json(), { accessToken: 'jwt-1', expiresIn: 60 });
+    assert.deepEqual(await (await fetch(`${s.origin}/api/deepgram/token`, { headers: auth })).json(), { accessToken: 'jwt-2', expiresIn: 60 });
+    assert.equal((await fetch(`${s.origin}/api/deepgram/token`)).status, 401);
+  });
+
+  it('recap: fast-model text, cleaned for speech; malformed requests are 400', async () => {
+    const turns = [{ turnId: 't1', prompt: 'add login', voice: 'Done.', status: 'completed' }];
+    const r = await fetch(`${s.origin}/api/recap`, { method: 'POST', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ kind: 'window', turns }) });
+    assert.deepEqual(await r.json(), { text: 'Recap: you asked to add login.' });
+    const bad = await fetch(`${s.origin}/api/recap`, { method: 'POST', headers: auth, body: '{"kind":"window","turns":[]}' });
+    assert.equal(bad.status, 400);
+  });
+
+  it('serves the app with SPA fallback and immutable hashed assets', async () => {
+    assert.match(await (await fetch(`${s.origin}/anything`)).text(), /Voice Coder/);
+    assert.equal((await fetch(`${s.origin}/assets/app-1.js`)).headers.get('cache-control'), 'public, max-age=31536000, immutable');
+    assert.equal((await fetch(`${s.origin}/assets/nope.js`)).status, 404);
+    assert.deepEqual(await (await fetch(`${s.origin}/healthz`)).json(), { ok: true });
+  });
+});
+
+describe('web host without keys', () => {
+  it('reports helpers off and answers 503, so the client falls back cleanly', async () => {
+    const s = await start({ deepgram: false, recap: false });
+    try {
+      assert.deepEqual(await (await fetch(`${s.origin}/api/config`, { headers: auth })).json(), { agentUrl: 'wss://agent.example.test', deepgram: false, recap: false });
+      assert.equal((await fetch(`${s.origin}/api/deepgram/token`, { headers: auth })).status, 503);
+      assert.equal((await fetch(`${s.origin}/api/recap`, { method: 'POST', headers: auth, body: '{}' })).status, 503);
+    } finally {
+      await s.host.close();
+    }
+  });
+});

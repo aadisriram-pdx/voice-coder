@@ -4,7 +4,7 @@
  */
 import { expect, test, type Page } from '@playwright/test';
 
-const APP = '/?gateway=mock&speech=fake&fast=1';
+const APP = '/?gateway=mock&speech=fake&fast=1&progress=0';
 
 async function say(page: Page, text: string) {
   await page.getByTestId('orb').click(); // tap = start listening
@@ -219,4 +219,25 @@ test('barge-in: talking over a reply pauses it and sends the new request, hands-
   await expect(phase(page)).toHaveAttribute('data-phase', 'working');
   await page.getByTestId('peek-toggle').click();
   await expect(page.getByTestId('msg-user').last()).toContainText('actually fix the bash env leak');
+});
+
+test('progress: a prompt is acknowledged aloud at once, shown under the status', async ({ page }) => {
+  await page.goto('/?gateway=mock&speech=fake&fast=1');
+  await say(page, 'please fix the bash env leak');
+  await expect(page.getByTestId('announcement')).toHaveText('Working on fix the bash env leak now.');
+  expect((await spoken(page))[0]).toBe('Working on fix the bash env leak now.');
+  await expect(phase(page)).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 });
+});
+
+test('recap in voice mode: instant, spoken, and "done" returns', async ({ page }) => {
+  await page.goto('/?gateway=mock&speech=fake&fast=1&progress=0');
+  await say(page, 'run the tests');
+  await expect(phase(page)).toHaveAttribute('data-phase', 'speaking');
+  await finishSpeech(page);
+  await say(page, 'Claude recap');
+  await expect(page.getByTestId('recap-mode')).toBeVisible();
+  await expect(page.getByTestId('announcement')).toContainText('You asked me to run the tests');
+  await page.evaluate(() => window.__vc!.speechOut.finish());
+  await say(page, 'done');
+  await expect(page.getByTestId('recap-mode')).toHaveCount(0);
 });

@@ -1,4 +1,5 @@
 import { listen } from './live.ts';
+import { speakLive, type LiveSpeech, type SpeakLiveOptions } from './speak-live.ts';
 import { checkAuth, DEFAULT_BASE_URL, grantToken, speak, transcribe, type RestContext } from './rest.ts';
 import type {
   DeepgramClientOptions,
@@ -14,6 +15,8 @@ export interface DeepgramClient {
   speak(text: string, opts?: SpeakOptions): Promise<SpeakResult>;
   transcribe(audio: Uint8Array, opts: TranscribeOptions): Promise<TranscribeResult>;
   listen(opts: ListenOptions): LiveTranscription;
+  /** Streaming TTS over WebSocket (works in browsers with a token; no CORS). */
+  speakLive(opts?: SpeakLiveOptions): LiveSpeech;
   grantToken(opts?: { ttlSeconds?: number }): Promise<{ accessToken: string; expiresIn: number }>;
   checkAuth(): Promise<{ projects: number }>;
 }
@@ -30,6 +33,7 @@ export function createDeepgramClient(options: DeepgramClientOptions): DeepgramCl
     speak: (text, opts) => speak(rest, text, opts),
     transcribe: (audio, opts) => transcribe(rest, audio, opts),
     listen: (opts) => listen({ auth, baseUrl, WebSocket: WS }, opts),
+    speakLive: (opts) => speakLive({ auth, baseUrl, WebSocket: WS }, opts),
     grantToken: (opts) => grantToken(rest, opts),
     checkAuth: () => checkAuth(rest),
   };
@@ -38,6 +42,7 @@ export function createDeepgramClient(options: DeepgramClientOptions): DeepgramCl
 export * from './types.ts';
 export { DEFAULT_BASE_URL, DEFAULT_STT_MODEL, DEFAULT_TTS_MODEL } from './rest.ts';
 export { listenUrl, wsSubprotocols } from './live.ts';
+export { speakUrl, type LiveSpeech, type SpeakLiveEvent, type SpeakLiveOptions } from './speak-live.ts';
 export { UtteranceAssembler, type AssemblerInput, type Utterance } from './utterance.ts';
 export {
   resolveDeepgramKey,

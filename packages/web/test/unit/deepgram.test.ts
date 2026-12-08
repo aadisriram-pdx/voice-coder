@@ -62,3 +62,26 @@ describe('checkAccess', () => {
     assert.deepEqual(await checkAccess('http://x', 'the-code', (async () => { throw new TypeError('down'); }) as typeof fetch), { ok: false, reason: 'unreachable' });
   });
 });
+
+import { fromPcm16, toPcm16 } from '../../src/speech/deepgram-speech.ts';
+import { deepgramTokens } from '../../src/app/access.ts';
+
+it('PCM16 conversion round-trips and clamps', () => {
+  const f = new Float32Array([0, 0.5, -0.5, 1, -1, 2]);
+  const back = fromPcm16(toPcm16(f));
+  assert.equal(back.length, 6);
+  for (const [i, v] of [0, 0.5, -0.5, 1, -1, 1].entries()) assert.ok(Math.abs(back[i]! - v) < 1e-3, `sample ${i}`);
+  assert.equal(fromPcm16(new Uint8Array([1, 2, 3])).length, 1, 'odd trailing byte ignored');
+});
+
+it('deepgramTokens reuses a token until 15 s before expiry, then fetches a new one', async () => {
+  let now = 0;
+  let calls = 0;
+  const f = (async () => new Response(JSON.stringify({ accessToken: `t${++calls}`, expiresIn: 60 }))) as unknown as typeof fetch;
+  const get = deepgramTokens('http://x', 'code', f, () => now);
+  assert.equal(await get(), 't1');
+  now += 40_000;
+  assert.equal(await get(), 't1');
+  now += 6_000;
+  assert.equal(await get(), 't2');
+});

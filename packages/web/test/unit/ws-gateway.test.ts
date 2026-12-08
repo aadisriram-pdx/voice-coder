@@ -5,8 +5,8 @@
  */
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { CLOSE_UNAUTHORIZED, PROTOCOL, TOKEN_PROTOCOL_PREFIX } from '../../../server/src/protocol.ts';
-import { ACCESS, startApp, type Harness } from '../../../server/test/fixtures/harness.ts';
+import { CLOSE_BAD_SESSION, CLOSE_SERVER_FULL, CLOSE_UNAUTHORIZED, PROTOCOL, SESSION_PROTOCOL_PREFIX, TOKEN_PROTOCOL_PREFIX } from '../../../agent-server/src/protocol.ts';
+import { ACCESS, startAgent, type Harness } from '../../../agent-server/test/fixtures/harness.ts';
 import { GatewayBusyError, GatewayDisconnectedError, UnknownQuestionError } from '../../src/gateway/types.ts';
 import { UnauthorizedError, WebSocketGateway, WIRE } from '../../src/gateway/ws-gateway.ts';
 import { AppController, voicePhase } from '../../src/app/controller.ts';
@@ -14,15 +14,23 @@ import { FakeSpeechInput, FakeSpeechOutput } from '../../src/speech/fake-speech.
 import { record, waitFor } from './helpers.ts';
 
 let h: Harness;
-before(async () => (h = await startApp()));
+before(async () => (h = await startAgent()));
 after(() => h.close());
 
+let seq = 0;
 const gateway = (token = ACCESS, extra: Partial<ConstructorParameters<typeof WebSocketGateway>[0]> = {}) =>
-  new WebSocketGateway({ url: `${h.wsOrigin}/api/agent`, accessToken: token, reconnectMs: 0, ...extra });
+  new WebSocketGateway({ url: `${h.wsOrigin}/api/agent`, accessToken: token, sessionId: `gw-test-session-${++seq}`, reconnectMs: 0, ...extra });
 
 describe('WebSocketGateway', () => {
   it('mirrors the server wire constants', () => {
-    assert.deepEqual(WIRE, { PROTOCOL, TOKEN_PREFIX: TOKEN_PROTOCOL_PREFIX, CLOSE_UNAUTHORIZED });
+    assert.deepEqual(WIRE, {
+      PROTOCOL,
+      TOKEN_PREFIX: TOKEN_PROTOCOL_PREFIX,
+      SESSION_PREFIX: SESSION_PROTOCOL_PREFIX,
+      CLOSE_UNAUTHORIZED,
+      CLOSE_BAD_SESSION,
+      CLOSE_SERVER_FULL,
+    });
   });
 
   it('connects, learns the workspace, runs a turn; result equals turn_end and state is idle at turn_end', async () => {
@@ -77,9 +85,30 @@ describe('WebSocketGateway', () => {
     await assert.rejects(gw.prompt('x'), GatewayDisconnectedError);
   });
 
+  it('two devices get separate sessions; the same device resumes its own', async () => {
+    const a = gateway(ACCESS, { sessionId: 'device-aaaa-1111' });
+    const b = gateway(ACCESS, { sessionId: 'device-bbbb-2222' });
+    await a.connect();
+    await b.connect();
+    const busy = a.prompt('a slow job');
+    await waitFor(() => a.sessionState === 'running');
+    assert.equal((await b.prompt('note from b')).status, 'completed', 'b is not blocked by a');
+    a.abort();
+    await busy;
+    a.dispose();
+    const again = gateway(ACCESS, { sessionId: 'device-aaaa-1111' });
+    const seen: string[] = [];
+    again.subscribe((e) => e.type === 'turn_start' && seen.push(e.prompt));
+    await again.connect();
+    const r = await again.prompt('the checkout tests are flaky');
+    assert.equal(r.turnId, 'turn-2', 'history continued in the resumed session');
+    again.dispose();
+    b.dispose();
+  });
+
   it('drives the real AppController end to end (text in, question, typed answer)', async () => {
     const gw = gateway();
-    const c = new AppController({ gateway: gw, speechIn: new FakeSpeechInput(), speechOut: new FakeSpeechOutput(0), initialMode: 'voice' });
+    const c = new AppController({ gateway: gw, speechIn: new FakeSpeechInput(), speechOut: new FakeSpeechOutput(0), initialMode: 'voice', progressUpdates: false });
     await c.start();
     c.submit('the checkout tests are flaky', 'text');
     await waitFor(() => voicePhase(c.getState()) === 'waiting', 8000);

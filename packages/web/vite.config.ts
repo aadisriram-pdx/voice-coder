@@ -9,8 +9,8 @@ export default defineConfig({
   server: {
     port: Number(process.env.PORT) || 5173,
     strictPort: true,
-    // Dev only: the app server (npm start -w @voice-coder/server) handles /api.
-    proxy: { '/api': { target: process.env.VC_SERVER_URL || 'http://localhost:8787', ws: true } },
+    // Dev only: the web host (npm start -w @voice-coder/web-host) handles /api; it points the app at the agent server.
+    proxy: { '/api': { target: process.env.VC_SERVER_URL || 'http://localhost:8787' } },
   },
   preview: {
     port: Number(process.env.PORT) || 4173,

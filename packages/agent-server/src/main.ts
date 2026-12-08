@@ -1,0 +1,42 @@
+/**
+ * Agent server entry point: `npm start -w @voice-coder/agent-server` (or
+ * `npm run app` at the repo root, which also starts the web host). Listens on
+ * $PORT, 0.0.0.0.
+ */
+import { mkdirSync } from 'node:fs';
+import { basename, join } from 'node:path';
+import { AgentSession, createAnthropicClient } from '@voice-coder/coding-agent';
+import { ConfigError, loadConfig } from './config.ts';
+import { createAgentServer } from './server.ts';
+import { SessionRegistry } from './sessions.ts';
+
+let config;
+try {
+  config = loadConfig();
+} catch (err) {
+  console.error(err instanceof ConfigError ? err.message : err);
+  process.exit(1);
+}
+const cfg = config;
+const model = createAnthropicClient({ apiKey: cfg.anthropicApiKey, model: cfg.agentModel, effort: cfg.agentEffort });
+
+const sessions = new SessionRegistry({
+  maxSessions: cfg.maxSessions,
+  idleMs: cfg.sessionIdleMs,
+  create: (id) => {
+    const cwd = cfg.workspacePerSession ? join(cfg.workspaceRoot, id) : cfg.workspaceRoot;
+    mkdirSync(cwd, { recursive: true });
+    const session = new AgentSession({ cwd, model });
+    return { session, workspaceLabel: cfg.workspaceLabel ?? basename(cfg.workspacePerSession ? cfg.workspaceRoot : cwd), dispose: () => session.abort() };
+  },
+});
+
+const app = createAgentServer({ accessToken: cfg.accessToken, sessions });
+app.server.listen(Number(process.env.PORT) || cfg.port, '0.0.0.0', () => {
+  const addr = app.server.address();
+  const port = typeof addr === 'object' && addr ? addr.port : cfg.port;
+  console.log(`[agent] listening on :${port}  ${cfg.agentModel} (effort ${cfg.agentEffort})`);
+  console.log(`[agent] workspaces: ${cfg.workspacePerSession ? `${cfg.workspaceRoot}/<session>` : cfg.workspaceRoot}, max ${cfg.maxSessions} sessions`);
+});
+
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => void app.close().then(() => process.exit(0)));

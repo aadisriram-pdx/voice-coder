@@ -6,7 +6,7 @@
     "packages/*"
   ],
   "scripts": {
-    "app": "npm run build -w @voice-coder/web && npm start -w @voice-coder/server",
+    "app": "npm run build -w @voice-coder/web && node scripts/app.mjs",
     "dev": "npm run dev -w @voice-coder/web",
     "typecheck": "npm run typecheck --workspaces",
     "check:rules": "npm run check -w @voice-coder/repo-rules",

@@ -20,12 +20,15 @@ export interface HttpCall {
 export type HttpHandler = (call: HttpCall) => { status: number; headers?: Record<string, string>; body?: string | Uint8Array };
 
 export interface WsConnection {
+  /** Request path, e.g. /v1/listen or /v1/speak. */
+  path: string;
   query: URLSearchParams;
   /** The subprotocol list the client offered. */
   protocols: string[];
   audio: Buffer[];
   controls: Array<{ type: string }>;
   sendJson(msg: unknown): void;
+  sendBinary(data: Uint8Array): void;
   /** Close with code; sends a close frame then ends the socket. */
   close(code?: number, reason?: string): void;
   onAudio?: (chunk: Buffer) => void;
@@ -138,12 +141,16 @@ export async function startFakeDeepgram(): Promise<FakeDeepgram> {
 
     let closed = false;
     const conn: WsConnection = {
+      path: new URL(req.url ?? '/', 'http://x').pathname,
       query: new URL(req.url ?? '/', 'http://x').searchParams,
       protocols,
       audio: [],
       controls: [],
       sendJson: (msg) => {
         if (!closed) socket.write(frame(0x1, Buffer.from(JSON.stringify(msg))));
+      },
+      sendBinary: (data) => {
+        if (!closed) socket.write(frame(0x2, Buffer.from(data)));
       },
       close: (code = 1000, reason = '') => {
         if (closed) return;

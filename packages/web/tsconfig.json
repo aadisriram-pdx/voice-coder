@@ -16,7 +16,8 @@
     "skipLibCheck": true,
     "paths": {
       "@voice-coder/agent-contract": ["../coding-agent/src/contract.ts"],
-      "@voice-coder/server-protocol": ["../server/src/protocol.ts"]
+      "@voice-coder/server-protocol": ["../agent-server/src/protocol.ts"],
+      "@voice-coder/web-host-api": ["../web-host/src/api.ts"]
     }
   },
   "include": ["src", "test", "vite.config.ts", "playwright.config.ts"]

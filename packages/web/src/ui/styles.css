@@ -247,3 +247,7 @@ button { font: inherit; color: inherit; }
 
 .peek-seg .seg-opt { padding: 6px 9px; font-size: 15px; }
 .layer-head .peek-seg + .pill-btn { margin-left: 6px; }
+
+.voice-announcement { margin: 0 24px 4px; font-size: 13px; line-height: 1.4; color: var(--color-accent-300); }
+.note-card { gap: 6px; padding: 12px 14px; border-radius: var(--radius-lg); }
+.note-text { font-size: 14px; line-height: 1.5; }

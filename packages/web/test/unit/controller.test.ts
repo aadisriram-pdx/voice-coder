@@ -17,7 +17,7 @@ async function setup(opts: { mode?: Mode; toolMs?: number; wordMs?: number } = {
   const gateway = new MockGateway({ stepMs: 0, toolMs: opts.toolMs ?? 0, connectMs: 0 });
   const speechIn = new FakeSpeechInput();
   const speechOut = new FakeSpeechOutput(opts.wordMs ?? 0);
-  const c = new AppController({ gateway, speechIn, speechOut, initialMode: opts.mode ?? 'voice' });
+  const c = new AppController({ gateway, speechIn, speechOut, initialMode: opts.mode ?? 'voice', progressUpdates: false });
   await c.start();
   return { c, gateway, speechIn, speechOut };
 }
