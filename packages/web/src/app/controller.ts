@@ -48,10 +48,10 @@
  *   with the echo guard). Each utterance end reopens the mic. Orb tap
  *   mid-sentence sends now. micMode 'ptt' keeps the old tap-per-utterance mic.
  *
- * Shelf (@voice-coder/middleware): "<thought>, shelve this" saves the thought on
- *   this device and says "Shelved." — never sent to the agent, never in the
+ * Stash (@voice-coder/middleware shelf): "<thought>, stash this" / "… send to
+ *   stash" saves the thought on this device and says "Stashed." — never sent to the agent, never in the
  *   transcript, works mid-turn. Said over a reply, the reply resumes and
- *   "Shelved." follows it. "read my shelf" / "clear my shelf".
+ *   "Stashed." follows it. "read my stash" / "clear my stash".
  *
  * Peek shows the transcript over voice mode without touching playback.
  * Text mode never speaks (recaps appear as notes).
@@ -590,14 +590,14 @@ export class AppController {
   #shelf(cmd: ShelfCommand): SubmitOutcome {
     let say: string;
     if (cmd.kind === 'shelve') {
-      if (!cmd.text) say = 'Say the thought first, then shelve this.';
+      if (!cmd.text) say = 'Say the thought first, then stash this.';
       else {
         this.#addToShelf(cmd.text);
-        say = 'Shelved.';
+        say = 'Stashed.';
       }
     } else if (cmd.kind === 'clear') {
       this.#saveShelf([]);
-      say = 'Shelf cleared.';
+      say = 'Stash cleared.';
     } else say = spokenShelf(this.#state.shelf);
     this.#set({ notice: say });
     // An interrupted ask flow carries on after the acknowledgement.
@@ -872,8 +872,8 @@ export class AppController {
           const sh = parseShelfCommand(text);
           if (sh?.kind === 'shelve' && sh.text && this.#state.playback?.paused) {
             this.#addToShelf(sh.text);
-            this.#pendingAck = 'Shelved.';
-            this.#set({ notice: 'Shelved.' });
+            this.#pendingAck = 'Stashed.';
+            this.#set({ notice: 'Stashed.' });
             this.togglePause();
             this.#arm();
             return;
