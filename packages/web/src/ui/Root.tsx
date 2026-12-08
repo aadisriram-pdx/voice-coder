@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { HostConfig } from '@voice-coder/web-host-api';
 import { accessCodeStore, checkAccess, takeCodeFromUrl } from '../app/access.ts';
 import { composeApp, usesMockGateway } from '../app/compose.ts';
-import type { AppController } from '../app/controller.ts';
+import type { ComposedApp } from '../app/compose.ts';
 import { App } from './App.tsx';
 import { Icon } from './bits.tsx';
 import { PhoneFrame } from './PhoneFrame.tsx';
@@ -67,19 +67,19 @@ export function Root() {
 }
 
 /** One controller per verified code for the page's lifetime (StrictMode renders twice in dev). */
-const controllers = new Map<string, AppController>();
+const controllers = new Map<string, ComposedApp>();
 
 function Ready({ search, origin, code, host, onUnauthorized }: { search: string; origin: string; code?: string; host?: HostConfig; onUnauthorized: () => void }) {
   const key = code ?? 'mock';
-  let controller = controllers.get(key);
-  if (!controller) {
-    controller = composeApp(search, { origin, ...(code ? { accessCode: code } : {}), ...(host ? { host } : {}), onUnauthorized });
-    controllers.set(key, controller);
-    void controller.start().catch(() => {
+  let app = controllers.get(key);
+  if (!app) {
+    app = composeApp(search, { origin, ...(code ? { accessCode: code } : {}), ...(host ? { host } : {}), onUnauthorized });
+    controllers.set(key, app);
+    void app.controller.start().catch(() => {
       /* connection state is shown in the UI; the gateway retries */
     });
   }
-  return <App controller={controller} />;
+  return <App controller={app.controller} demo={app.demo} />;
 }
 
 function AccessGate({ phase, onSubmit }: { phase: Exclude<Phase, { kind: 'ready' }>; onSubmit: (code: string) => void }) {
