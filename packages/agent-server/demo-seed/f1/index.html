@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>F1 Tracker</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="top">
+    <h1>F1 Tracker</h1>
+    <p class="sub">Season calendar and news for <strong id="driver-name">your driver</strong></p>
+  </header>
+
+  <main>
+    <section id="calendar" class="card">
+      <h2>Calendar</h2>
+      <ol id="calendar-list" class="races"></ol>
+    </section>
+
+    <section id="news" class="card">
+      <h2>News</h2>
+      <ul id="news-list" class="news"></ul>
+    </section>
+
+    <!-- Placeholders for later features. Data for each is already in data.js. -->
+    <section id="last-race" class="card" hidden></section>
+    <section id="next-race" class="card" hidden></section>
+    <section id="driver-stats" class="card" hidden></section>
+  </main>
+
+  <script src="data.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
