@@ -26,6 +26,10 @@
  *   written via ackWriter within 1.2 s, else built in), then the
  *   latest update after every 5 s of silence until the reply arrives.
  *   Middleware speech is an "announcement": spoken, interruptible, not karaoke.
+ *   "rewind" in recap mode (or the Rewind button): files and the agent's
+ *   memory go back to right after the turn being heard about (past the first
+ *   turn: the very beginning). Work still running: a second "rewind" stops it
+ *   first. Every device on the session hears "Rewound …".
  *
  * Ask flow (voice mode, reply with a question): after the reply's voice text
  *   the middleware AskFlow reads the question, then each option with a 2 s
@@ -53,7 +57,7 @@
  * Text mode never speaks (recaps appear as notes).
  */
 
-import type { AgentGateway, ConnectionState, GatewayEvent, QuestionAnswer, SessionState } from '../gateway/types.ts';
+import { UnknownTurnError, type AgentGateway, type ConnectionState, type GatewayEvent, type QuestionAnswer, type SessionState } from '../gateway/types.ts';
 import { splitWords, type SpeechInput, type SpeechInputEvent, type SpeechOutput } from '../speech/types.ts';
 import { isLikelyEcho, recentlyPlayed } from './barge-in.ts';
 import {
@@ -75,6 +79,7 @@ import {
   parseCommand,
   ProgressLoop,
   RecapBook,
+  gist,
   parseShelfCommand,
   shelve,
   spokenShelf,
@@ -237,6 +242,10 @@ export class AppController {
   /** When the option being read started playing. */
   #askOptionStartedAt: number | null = null;
   #recapSeq = 0;
+  /** "rewind" said once while work runs: the next one stops it and rewinds. */
+  #rewindConfirm = false;
+  /** Rewind waiting for the stopped turn to end. */
+  #pendingRewind: string | null | undefined = undefined;
   #ackWriter: ((prompt: string) => Promise<string>) | null;
   /** Bumped when an acknowledgement is no longer wanted (reply arrived, newer prompt). */
   #ackSeq = 0;
@@ -485,17 +494,15 @@ export class AppController {
     if (shelfCmd) return this.#shelf(shelfCmd);
     // Built-in commands first: answered on the client, never sent to the agent.
     const cmd = parseCommand(text);
+    if (cmd?.kind !== 'rewind') this.#rewindConfirm = false;
     if (cmd?.kind === 'recap') return this.#recap();
+    if (cmd?.kind === 'rewind') return this.rewind();
     if (this.#book.inRecap) {
       if (cmd?.kind === 'done') {
         this.#book.end();
         this.#recapSeq++;
         this.#set({ recapMode: false });
         void this.#announce('Okay, back to now.').then((ok) => ok && this.#askKick());
-        return 'command';
-      }
-      if (cmd?.kind === 'rewind') {
-        void this.#announce("Rewind isn't built yet. Say recap to keep going back, or done.");
         return 'command';
       }
       this.#book.end(); // anything else leaves recap mode and is routed normally
@@ -526,6 +533,58 @@ export class AppController {
     this.#gw.prompt(text).catch((err: unknown) => this.#fail(err));
     if (this.#progressUpdates) this.#acknowledge(text, fallback);
     return 'prompted';
+  }
+
+  /**
+   * "rewind" (or the Rewind button) in recap mode: back to right after the
+   * turn being heard about (or the start). Running work is stopped first,
+   * after a second "rewind" to confirm.
+   */
+  rewind(): SubmitOutcome {
+    const target = this.#book.inRecap ? this.#book.rewindTarget : null;
+    if (!target) {
+      this.#say('To rewind, say recap, then recap again until you hear the turn you want, then say rewind.');
+      return 'command';
+    }
+    if (this.#gw.sessionState === 'running') {
+      if (!this.#rewindConfirm) {
+        this.#rewindConfirm = true;
+        this.#say('Work is still running. Say rewind again to stop it and rewind.');
+        return 'command';
+      }
+      this.#rewindConfirm = false;
+      this.#pendingRewind = target.turnId; // after the stopped turn ends
+      this.abort();
+      return 'command';
+    }
+    this.#rewindConfirm = false;
+    this.#startRewind(target.turnId);
+    return 'command';
+  }
+
+  #startRewind(turnId: string | null) {
+    this.#say('Rewinding.');
+    this.#gw.rewind(turnId).catch((err: unknown) => {
+      this.#say(err instanceof UnknownTurnError ? "I couldn't rewind: I no longer have that point saved." : "I couldn't rewind. Nothing was changed.");
+    });
+  }
+
+  /** Middleware speech in voice mode, a notice in text mode. */
+  #say(text: string) {
+    this.#set({ notice: text });
+    void this.#announce(text);
+  }
+
+  #onRewound(turnId: string | null) {
+    const kept = turnId ? this.#book.turns.find((t) => t.turnId === turnId) : null;
+    this.#book.truncateAfter(turnId);
+    this.#recapSeq++;
+    this.#askEnd();
+    this.#finishPlayback();
+    const text = kept ? `Rewound. We're back to right after: ${gist(kept.prompt)}. What next?` : 'Rewound to the very beginning. What next?';
+    this.#dispatch({ type: 'local_note', label: 'Rewound', text });
+    this.#set({ recapMode: false });
+    this.#say(text);
   }
 
   #shelf(cmd: ShelfCommand): SubmitOutcome {
@@ -723,7 +782,13 @@ export class AppController {
       this.#set({ connection: e.state, workspaceLabel: this.#gw.workspaceLabel, agent: this.#gw.sessionState });
       return;
     }
+    if (e.type === 'rewound') {
+      this.#dispatch(e);
+      this.#onRewound(e.turnId);
+      return;
+    }
     if (e.type === 'turn_start') {
+      this.#book.live = true;
       this.#askEnd();
       this.#finishPlayback();
       this.#prompts.set(e.turnId, e.prompt);
@@ -732,12 +797,20 @@ export class AppController {
       this.#ackSeq++; // a late acknowledgement must not talk over the reply
       this.#stopAnnouncement(); // the reply takes over from progress updates
       const r = e.result;
+      this.#book.live = false;
       this.#book.record({ turnId: r.turnId, prompt: this.#prompts.get(r.turnId) ?? '', voice: r.response.voice, status: r.status });
       this.#prompts.delete(r.turnId);
     }
     this.#progress.onEvent(e);
     this.#dispatch(e);
     this.#set({ agent: this.#gw.sessionState });
+    if (e.type === 'turn_end' && this.#pendingRewind !== undefined) {
+      // The user asked to stop and rewind: skip the "stopped" reply and rewind now.
+      const target = this.#pendingRewind;
+      this.#pendingRewind = undefined;
+      this.#startRewind(target);
+      return;
+    }
     if (e.type === 'turn_end' && this.#state.mode === 'voice' && !isUserTalking(this.#state)) {
       const reply = this.#state.conversation.items.at(-1);
       if (reply?.kind === 'reply') void this.#speak(reply);

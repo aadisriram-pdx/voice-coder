@@ -2,6 +2,7 @@ import {
   GatewayBusyError,
   GatewayDisconnectedError,
   UnknownQuestionError,
+  UnknownTurnError,
   type AgentQuestion,
   type AgentEvent,
   type AgentGateway,
@@ -97,6 +98,20 @@ export class MockGateway implements AgentGateway {
   }
 
   #currentTurn: string | null = null;
+  /** Finished turns (the checkpoints a real backend would keep). */
+  #done: string[] = [];
+
+  /** Mirrors the agent server: back to right after `turnId` (null = start). */
+  async rewind(turnId: string | null): Promise<void> {
+    if (this.#connection !== 'connected') throw new GatewayDisconnectedError();
+    if (this.#state === 'running') throw new GatewayBusyError();
+    const i = turnId === null ? -1 : this.#done.indexOf(turnId);
+    if (turnId !== null && i === -1) throw new UnknownTurnError(turnId);
+    this.#done = this.#done.slice(0, i + 1);
+    this.#lastQuestion = null;
+    await this.#sleep(this.#stepMs);
+    this.#emit({ type: 'rewound', turnId });
+  }
 
   /** Mirrors the agent's formatAnswer(); a real backend formats server-side. */
   async answer(turnId: string, answer: QuestionAnswer): Promise<TurnResult> {
@@ -194,6 +209,7 @@ export class MockGateway implements AgentGateway {
     if (result.question) this.#lastQuestion = { turnId, question: result.question };
     this.#state = 'idle';
     this.#currentTurn = null;
+    this.#done.push(turnId);
     this.#emit({ type: 'turn_end', turnId, result });
     return result;
   }

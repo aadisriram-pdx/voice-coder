@@ -311,3 +311,21 @@ test('shelf: "… shelve this" by voice is kept on the device, listed, and never
   await expect(page.getByTestId('shelf-toggle').last()).toHaveText(/Shelf · 2/);
   await expect(page.locator('[data-testid=msg-user]')).toHaveCount(0);
 });
+
+test('rewind: recap back to a turn, then the Rewind button; the transcript marks it', async ({ page }) => {
+  await page.goto(APP);
+  await say(page, 'run the tests');
+  await expect(phase(page)).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 });
+  await finishSpeech(page);
+  await say(page, 'fix the bash env leak');
+  await expect(phase(page)).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 });
+  await finishSpeech(page);
+  await say(page, 'recap');
+  await say(page, 'recap');
+  await expect(page.getByTestId('announcement')).toContainText('Before that, you asked me to run the tests');
+  await page.getByTestId('rewind').click();
+  await expect(page.getByTestId('announcement')).toHaveText("Rewound. We're back to right after: run the tests. What next?", { timeout: 10_000 });
+  await expect(page.getByTestId('recap-mode')).toHaveCount(0);
+  await page.getByTestId('to-text').click();
+  await expect(page.getByTestId('note').last()).toContainText('Rewound');
+});

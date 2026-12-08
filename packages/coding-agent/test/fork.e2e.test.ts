@@ -49,10 +49,11 @@ describe('initialMessages / messagesSnapshot', () => {
     assert.deepEqual(userTexts(checkpoint), ['write b'], 'snapshot is not affected by later turns');
 
     const forkModel = new ScriptedModel([finalReply('Wrote d.', 'I wrote d.')]);
-    const fork = new AgentSession({ cwd: ws.dir, now: NOW, model: forkModel, initialMessages: checkpoint });
+    const fork = new AgentSession({ cwd: ws.dir, now: NOW, model: forkModel, initialMessages: checkpoint, turnIdPrefix: 'r1-' });
     assert.equal(fork.state, 'idle');
     const r = await fork.prompt('write d instead');
     assert.equal(r.status, 'completed');
+    assert.equal(r.turnId, 'r1-turn-1', 'forked turns never collide with the original\'s ids');
 
     const sent = forkModel.requests[0]?.messages ?? [];
     assert.deepEqual(userTexts(sent), ['write b', 'write d instead']);

@@ -11,13 +11,15 @@
  * lock, or a workspace directory.
  */
 
-import { AgentHub, type Send, type SessionPort } from './agent-hub.ts';
+import { AgentHub, type RewindSupport, type Send, type SessionPort } from './agent-hub.ts';
 
 export interface CreatedSession {
   session: SessionPort;
   workspaceLabel: string;
   /** Called when the session is reaped (abort work, release resources). */
   dispose?: () => void;
+  /** Checkpoints + reseeding: enables rewind for this session. */
+  rewind?: RewindSupport;
 }
 
 export type SessionFactory = (id: string) => CreatedSession;
@@ -60,8 +62,8 @@ export class SessionRegistry {
       if (this.#entries.size >= this.#max) this.reap();
       if (this.#entries.size >= this.#max) return { ok: false, reason: 'full' };
       const created = this.#create(id);
-      const e: Entry = { hub: new AgentHub(created.session, created.workspaceLabel), created, clients: 0, lastActive: this.#now() };
-      created.session.subscribe(() => (e.lastActive = this.#now()));
+      const e = { created, clients: 0, lastActive: this.#now() } as Entry;
+      e.hub = new AgentHub(created.session, created.workspaceLabel, { rewind: created.rewind ?? null, onActivity: () => (e.lastActive = this.#now()) });
       this.#entries.set(id, e);
       entry = e;
     }
@@ -94,9 +96,11 @@ export class SessionRegistry {
   reap(): number {
     let n = 0;
     for (const [id, e] of this.#entries) {
-      if (e.clients > 0 || e.created.session.state === 'running') continue;
+      if (e.clients > 0 || e.hub.session.state === 'running') continue;
       if (this.#now() - e.lastActive < this.#idleMs) continue;
+      e.hub.session.abort();
       e.created.dispose?.();
+      e.created.rewind?.checkpoints.dispose();
       this.#entries.delete(id);
       n++;
     }
@@ -106,7 +110,7 @@ export class SessionRegistry {
   /** Aborts and drops everything (shutdown). */
   clear(): void {
     for (const e of this.#entries.values()) {
-      e.created.session.abort();
+      e.hub.session.abort();
       e.created.dispose?.();
     }
     this.#entries.clear();

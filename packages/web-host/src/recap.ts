@@ -29,7 +29,7 @@ export function recapUserMessage(req: RecapRequest): string {
   if (req.kind === 'window') {
     return `Summarise these ${req.turns.length} most recent turns as one connected recap in at most 3 short sentences: what we have been working on overall, what got done, and where things stand now (including anything waiting on the user). Merge related turns; do not go turn by turn.\n\n${req.turns.map(fmt).join('\n\n')}`;
   }
-  return `Recap this one earlier turn in at most 2 short sentences. Start with "Before that,". End with: "Say recap to go further back, or done."\n\n${fmt(req.turn, 0)}`;
+  return `Recap this one earlier turn in at most 2 short sentences. Start with "Before that,". End with: "Say recap to go further back, rewind to go back to here, or done."\n\n${fmt(req.turn, 0)}`;
 }
 
 export function createRecapSummarizer(model: ModelClient, opts: { timeoutMs?: number } = {}): RecapSummarizerFn {

@@ -57,9 +57,15 @@ export function VoiceView({ state, controller, lyricSize = 30 }: { state: AppSta
         <span className="grow" />
         <ShelfButton state={state} controller={controller} />
         {state.recapMode && (
-          <span className="tag tag-accent" data-testid="recap-mode">
-            Recap
-          </span>
+          <>
+            <span className="tag tag-accent" data-testid="recap-mode">
+              Recap
+            </span>
+            <button className="tag tag-outline rewind-btn" data-testid="rewind" onClick={() => controller.rewind()}>
+              <Icon name="ph-arrow-counter-clockwise" />
+              Rewind
+            </button>
+          </>
         )}
         <button className="tag tag-outline speed" data-testid="speed" onClick={() => controller.cycleSpeed()} aria-label="Playback speed">
           {state.speed}×

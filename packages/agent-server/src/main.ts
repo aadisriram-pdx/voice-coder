@@ -3,10 +3,11 @@
  * `npm run app` at the repo root, which also starts the web host). Listens on
  * $PORT, 0.0.0.0.
  */
+import { Checkpoints } from './checkpoints.ts';
 import { turnLogLine } from './turn-log.ts';
 import { mkdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
-import { AgentSession, createAnthropicClient } from '@voice-coder/coding-agent';
+import { type Message, AgentSession, createAnthropicClient } from '@voice-coder/coding-agent';
 import { ConfigError, loadConfig } from './config.ts';
 import { createAgentServer } from './server.ts';
 import { SessionRegistry } from './sessions.ts';
@@ -27,9 +28,19 @@ const sessions = new SessionRegistry({
   create: (id) => {
     const cwd = cfg.workspacePerSession ? join(cfg.workspaceRoot, id) : cfg.workspaceRoot;
     mkdirSync(cwd, { recursive: true });
-    const session = new AgentSession({ cwd, model });
-    session.subscribe((e) => e.type === 'turn_end' && console.log(turnLogLine(id, e.result)));
-    return { session, workspaceLabel: cfg.workspaceLabel ?? basename(cfg.workspacePerSession ? cfg.workspaceRoot : cwd), dispose: () => session.abort() };
+    const agent = (seed?: { messages: Message[]; turnIdPrefix: string }) => {
+      const s = new AgentSession({ cwd, model, ...(seed ? { initialMessages: seed.messages, turnIdPrefix: seed.turnIdPrefix } : {}) });
+      s.subscribe((e) => e.type === 'turn_end' && console.log(turnLogLine(id, e.result)));
+      return s;
+    };
+    const session = agent();
+    const checkpoints = new Checkpoints({ workspace: cwd, storeDir: join(cfg.workspaceRoot, '.checkpoints', id) });
+    return {
+      session,
+      workspaceLabel: cfg.workspaceLabel ?? basename(cfg.workspacePerSession ? cfg.workspaceRoot : cwd),
+      dispose: () => session.abort(),
+      rewind: { checkpoints, reseed: (messages, turnIdPrefix) => agent({ messages, turnIdPrefix }) },
+    };
   },
 });
 

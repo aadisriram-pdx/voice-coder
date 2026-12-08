@@ -35,7 +35,11 @@ export type {
 
 export type ConnectionState = 'connecting' | 'connected' | 'disconnected';
 
-export type GatewayEvent = AgentEvent | { type: 'connection'; state: ConnectionState };
+export type GatewayEvent =
+  | AgentEvent
+  | { type: 'connection'; state: ConnectionState }
+  /** The session was rewound (by this or another device): files and history are back to right after `turnId` (null = the start). */
+  | { type: 'rewound'; turnId: string | null };
 
 export type GatewayListener = (event: GatewayEvent) => void;
 
@@ -49,6 +53,12 @@ export interface AgentGateway {
   steer(text: string): boolean;
   abort(): boolean;
   answer(turnId: string, answer: QuestionAnswer): Promise<TurnResult>;
+  /**
+   * Back to right after `turnId` (null = the start): files restored, a new
+   * agent from that turn's history. Rejects GatewayBusyError while running,
+   * UnknownTurnError for a turn without a checkpoint. Emits 'rewound'.
+   */
+  rewind(turnId: string | null): Promise<void>;
   subscribe(listener: GatewayListener): () => void;
   dispose(): void;
 }
@@ -64,6 +74,13 @@ export class GatewayDisconnectedError extends Error {
   constructor() {
     super('Gateway is not connected.');
     this.name = 'GatewayDisconnectedError';
+  }
+}
+
+export class UnknownTurnError extends Error {
+  constructor(turnId: string | null) {
+    super(`Can't rewind to ${turnId ?? 'the start'}.`);
+    this.name = 'UnknownTurnError';
   }
 }
 

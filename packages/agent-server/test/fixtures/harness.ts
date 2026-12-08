@@ -7,8 +7,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AgentSession } from '@voice-coder/coding-agent';
-import { createAgentServer, SessionRegistry, type AgentServer } from '../../src/index.ts';
+import { AgentSession, type Message } from '@voice-coder/coding-agent';
+import { Checkpoints, createAgentServer, SessionRegistry, type AgentServer } from '../../src/index.ts';
 import { fakeModel } from './fake-model.ts';
 
 export const ACCESS = 'test-access-code-0123456789';
@@ -37,8 +37,12 @@ export async function startAgent(
       const cwd = workspaceOf(id);
       mkdirSync(cwd, { recursive: true });
       writeFileSync(join(cwd, 'README.md'), `# workspace ${id}\n`);
-      const session = new AgentSession({ cwd, model: fakeModel(opts.modelDelayMs ? { delayMs: opts.modelDelayMs } : {}), voiceFallback: 'heuristic' });
-      return { session, workspaceLabel: 'demo-workspace', dispose: () => session.abort() };
+      const model = fakeModel(opts.modelDelayMs ? { delayMs: opts.modelDelayMs } : {});
+      const agent = (seed?: { messages: Message[]; turnIdPrefix: string }) =>
+        new AgentSession({ cwd, model, voiceFallback: 'heuristic', ...(seed ? { initialMessages: seed.messages, turnIdPrefix: seed.turnIdPrefix } : {}) });
+      const session = agent();
+      const checkpoints = new Checkpoints({ workspace: cwd, storeDir: join(root, '.checkpoints', id) });
+      return { session, workspaceLabel: 'demo-workspace', dispose: () => session.abort(), rewind: { checkpoints, reseed: (messages, turnIdPrefix) => agent({ messages, turnIdPrefix }) } };
     },
   });
   const app = createAgentServer({ accessToken: ACCESS, sessions, reapEveryMs: 0 });

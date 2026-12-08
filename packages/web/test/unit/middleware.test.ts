@@ -111,11 +111,12 @@ test('"Claude recap" answers instantly from the turn log, never reaches the agen
   assert.ok(note?.kind === 'note' && note.label === 'Recap' && note.text === recap);
 
   c.submit('recap', 'voice');
+  assert.match(speechOut.spoken.at(-1)!, /^Before that, you asked me to fix the bash env leak\./);
+  c.submit('recap', 'voice');
+  c.submit('recap', 'voice');
   assert.match(speechOut.spoken.at(-1)!, /^Before that, you asked me to explain the contract\./);
   c.submit('recap', 'voice');
   assert.match(speechOut.spoken.at(-1)!, /start of the session/);
-  c.submit('rewind', 'voice');
-  assert.match(speechOut.spoken.at(-1)!, /Rewind isn't built yet/);
   c.submit('done', 'voice');
   assert.equal(speechOut.spoken.at(-1), 'Okay, back to now.');
   assert.equal(c.getState().recapMode, false);
