@@ -267,3 +267,39 @@ button { font: inherit; color: inherit; }
 .shelf-remove { border: 0; background: transparent; color: var(--color-neutral-400); cursor: pointer; padding: 2px; }
 .shelf-empty { font-size: 13px; color: var(--color-neutral-400); }
 .rewind-btn { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; white-space: nowrap; }
+
+/* ---- demo walkthrough (?demo=1) ---------------------------------------- */
+
+a.pill-btn { text-decoration: none; display: inline-flex; align-items: center; }
+.stage.with-demo { gap: 32px; }
+.demo-panel {
+  width: 340px; flex: none; display: flex; flex-direction: column; gap: 12px;
+  padding: 18px; border-radius: var(--radius-lg); background: var(--color-surface); box-shadow: var(--shadow-md);
+}
+.demo-head { display: flex; align-items: center; gap: 10px; }
+.demo-title { font-size: 15px; font-weight: 500; }
+.demo-copy { margin: 0; font-size: 13px; line-height: 1.5; color: var(--color-neutral-400); }
+.demo-now { margin: 0; font-size: 14px; color: var(--color-accent-200); }
+.demo-detail { color: var(--color-neutral-400); }
+.demo-steps { margin: 0; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 8px; font-size: 12.5px; }
+.demo-step { color: var(--color-neutral-500); }
+.demo-step-label { display: block; font-weight: 500; }
+.demo-step-line { display: block; color: var(--color-neutral-500); line-height: 1.4; }
+.demo-step.past .demo-step-label { color: var(--color-neutral-300); }
+.demo-step.active .demo-step-label { color: var(--color-accent); }
+.demo-step.active .demo-step-line { color: var(--color-neutral-300); }
+.demo-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.demo-actions .btn { gap: 6px; }
+.demo-actions a.btn { text-decoration: none; }
+.demo-start { min-height: 44px; font-size: 15px; padding-inline: 18px; }
+
+/* Small screens: the phone fills the viewport; the panel floats over it. */
+@media (max-width: 899px) {
+  .stage.with-demo { gap: 0; }
+  .demo-panel { position: fixed; z-index: 20; left: 12px; right: 12px; width: auto; padding: 12px 14px; gap: 8px; }
+  .demo-panel.demo-ready { bottom: calc(var(--bottom-inset) + 16px); }
+  .demo-panel:not(.demo-ready) { top: calc(var(--top-inset) + 4px); }
+  .demo-panel:not(.demo-ready) .demo-steps,
+  .demo-panel:not(.demo-ready) .demo-head { display: none; }
+  .demo-panel .demo-steps { display: none; }
+}

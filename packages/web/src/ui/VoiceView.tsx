@@ -4,6 +4,7 @@ import { buildKaraoke } from '../conversation/karaoke.ts';
 import { Icon, STATUS_LABEL, Wave, WorkspacePill } from './bits.tsx';
 import { Karaoke } from './Karaoke.tsx';
 import { ShelfButton } from './Shelf.tsx';
+import { DemoButton } from './Demo.tsx';
 import { useOrbButton } from './hooks.ts';
 
 const ORB: Record<VoicePhase, { icon: string; caption: string }> = {
@@ -27,7 +28,7 @@ function orbFor(state: AppState, phase: VoicePhase): { icon: string; caption: st
 
 const NUMBER_WORDS = ['one', 'two', 'three', 'four', 'five', 'six'];
 
-export function VoiceView({ state, controller, lyricSize = 30 }: { state: AppState; controller: AppController; lyricSize?: number }) {
+export function VoiceView({ state, controller, lyricSize = 30, demoButton = false }: { state: AppState; controller: AppController; lyricSize?: number; demoButton?: boolean }) {
   const phase = voicePhase(state);
   const orb = useOrbButton(controller);
   const lines = useMemo(() => buildKaraoke(state.conversation.items, state.playback), [state.conversation.items, state.playback]);
@@ -45,6 +46,7 @@ export function VoiceView({ state, controller, lyricSize = 30 }: { state: AppSta
       <div className="voice-top">
         <WorkspacePill state={state} />
         <span className="grow" />
+        {demoButton && !compact && <DemoButton />}
         <button className="btn btn-secondary pill-btn" data-testid="peek-toggle" onClick={() => controller.togglePeek()}>
           <Icon name={compact ? 'ph-eye-slash' : 'ph-eye'} />
           {compact ? 'Close' : 'Peek'}

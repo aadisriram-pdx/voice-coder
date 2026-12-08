@@ -22,6 +22,8 @@ import { splitWords, type SpeakOptions, type SpeechInput, type SpeechInputEvent,
 export interface DeepgramSpeechOptions {
   /** Short-lived token source (web host /api/deepgram/token). */
   token: () => Promise<string>;
+  /** TTS voice (Deepgram Aura model); default aura-2-thalia-en. The demo speaks the user's lines in another voice. */
+  voice?: string;
 }
 
 const STT_RATE = 16000;
@@ -251,7 +253,7 @@ class Utterance {
       .token()
       .then((token) => {
         if (this.#over) return;
-        const s = createDeepgramClient({ auth: { kind: 'token', token } }).speakLive({ encoding: 'linear16', sampleRate: TTS_RATE });
+        const s = createDeepgramClient({ auth: { kind: 'token', token } }).speakLive({ encoding: 'linear16', sampleRate: TTS_RATE, ...(source.voice ? { model: source.voice } : {}) });
         this.#speech = s;
         s.subscribe((e) => {
           if (this.#over) return;

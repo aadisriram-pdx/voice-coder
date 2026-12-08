@@ -47,6 +47,9 @@ export const defaultScenario: Scenario = (prompt, steers) => {
 
   if (/\b(flaky|checkout)\b/.test(p)) return flakyCheckoutScript();
 
+  const f1 = f1Script(p);
+  if (f1) return f1;
+
   if (/\btests?\b/.test(p)) {
     return {
       steps: [
@@ -132,6 +135,7 @@ function answerScript(prompt: string): Script {
     };
   }
   const label = m[2]!;
+  if (/dummy data/i.test(label)) return f1BuildScript();
   return {
     steps: [
       { kind: 'tool', name: 'write', args: { path: 'e2e/helpers/stripe.ts' }, output: 'Wrote 4 lines.' },
@@ -144,6 +148,91 @@ function answerScript(prompt: string): Script {
         "```ts\n// e2e/helpers/stripe.ts\nexport async function waitForStripeReady(page) {\n  const frame = page.frameLocator('iframe[name^=__privateStripe]');\n  await frame.locator('[data-ready]').waitFor();\n}\n```\n\n" +
         '**20/20 passed** across all three payment tests.',
       voice: 'Done. I added a helper that waits for the Stripe frame, and used it in the three payment tests. Twenty out of twenty runs passed.',
+    },
+  };
+}
+
+// ---- Demo mode: the Formula 1 tracker (dummy data, no real APIs) -----------
+
+const F1_QUESTION: AgentQuestion = {
+  question: 'Where should the race calendar and the news come from?',
+  options: [
+    { label: 'Dummy data', description: 'Bundled sample season and articles; no API keys, works offline', recommended: true },
+    { label: 'Live F1 API', description: 'Real calendar from a public API; needs network access', recommended: false },
+    { label: 'News RSS feeds', description: 'Real articles; needs a feed per outlet', recommended: false },
+  ],
+};
+
+const f1Tool = (name: 'write' | 'edit', path: string, output: string): ScriptStep => ({ kind: 'tool', name, args: { path }, output });
+
+/** Keyword-routed scripts for the demo walkthrough (see src/demo/director.ts). */
+function f1Script(p: string): Script | null {
+  if (/\b(formula (1|one)|f1)\b/.test(p)) {
+    return {
+      steps: [
+        { kind: 'narrate', text: 'Planning the Formula 1 tracker.' },
+        { kind: 'tool', name: 'bash', args: { command: 'ls' }, output: '(empty workspace)' },
+      ],
+      final: {
+        text: 'Plan: a single-page **F1 tracker** with a season calendar and a news feed filtered to your driver.\n\nOne decision first: where the data comes from.',
+        voice: "I'll build a single page Formula 1 tracker with the season calendar and news about your driver. One decision first.",
+      },
+      question: F1_QUESTION,
+    };
+  }
+  if (/\btabs?\b/.test(p)) {
+    return {
+      steps: [
+        f1Tool('edit', 'index.html', 'Edited 4 occurrences.'),
+        f1Tool('write', 'src/tabs.js', 'Wrote 38 lines.'),
+      ],
+      final: {
+        text: 'Added tabs: **Calendar · Last race · Next race · Driver · News**. Each view loads on the same page; the selected tab is kept in the URL hash.',
+        voice: 'Done. There are now tabs for the calendar, last race, next race, driver and news, all on one page.',
+      },
+    };
+  }
+  if (/\blast race\b/.test(p)) {
+    return {
+      steps: [f1Tool('edit', 'src/data.js', 'Added lastRace results.'), f1Tool('write', 'src/last-race.js', 'Wrote 54 lines.')],
+      final: {
+        text: '**Last race — Abu Dhabi GP** (dummy data)\n\n| Pos | Driver | Gap |\n|---|---|---|\n| 1 | L. Norris | — |\n| 2 | M. Verstappen | +2.1s |\n| 3 | C. Leclerc | +6.8s |\n\nFastest lap 1:26.7, pole to win, 58 laps.',
+        voice: 'Added a last race panel. In the sample data Lando won Abu Dhabi from pole, two seconds ahead of Verstappen.',
+      },
+    };
+  }
+  if (/\bnext race\b/.test(p)) {
+    return {
+      steps: [f1Tool('edit', 'src/data.js', 'Added nextRace.'), f1Tool('write', 'src/next-race.js', 'Wrote 47 lines.')],
+      final: {
+        text: '**Next race — Australian GP**, Albert Park (dummy data)\n\n- Lights out: Sunday 15:00 local, with a countdown\n- 58 laps · 5.278 km\n- Last year: Norris P1',
+        voice: 'Added the next race card: the Australian Grand Prix, with a countdown to lights out and the track facts.',
+      },
+    };
+  }
+  if (/\bdriver\b/.test(p)) {
+    return {
+      steps: [f1Tool('edit', 'src/data.js', 'Added driver career totals.'), f1Tool('write', 'src/driver.js', 'Wrote 61 lines.')],
+      final: {
+        text: '**Driver — Lando Norris** (dummy data)\n\n| Races | Wins | Podiums | Laps | Distance |\n|---|---|---|---|---|\n| 152 | 11 | 44 | 8,640 | 26,210 mi |',
+        voice: 'Added driver stats for Lando Norris: one hundred fifty two races, eleven wins, and about twenty six thousand miles driven.',
+      },
+    };
+  }
+  return null;
+}
+
+function f1BuildScript(): Script {
+  return {
+    steps: [
+      f1Tool('write', 'src/data.js', 'Wrote a sample 2026 season and 12 articles.'),
+      f1Tool('write', 'index.html', 'Wrote 42 lines.'),
+      f1Tool('write', 'src/app.js', 'Wrote 88 lines.'),
+      { kind: 'tool', name: 'bash', args: { command: 'npx serve -l 3000 .' }, output: 'Serving on http://localhost:3000' },
+    ],
+    final: {
+      text: 'Built the **F1 tracker** with dummy data.\n\n- `index.html`, `src/app.js` — calendar of all 24 rounds, next one highlighted\n- `src/data.js` — sample season + news, filtered to your driver (**Lando Norris**)\n\nNo API calls; everything runs offline.',
+      voice: 'Done. The tracker shows the full calendar and a news feed for Lando Norris, all from sample data, so no API calls.',
     },
   };
 }
