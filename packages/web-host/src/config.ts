@@ -18,10 +18,9 @@ export interface WebHostConfig {
   webDist: string;
   deepgramApiKey: string | null;
   anthropicApiKey: string | null;
-  recapModel: string;
-  recapEffort: AnthropicEffort | null;
-  /** Fast model for the instant acknowledgement (no effort setting). */
-  ackModel: string;
+  /** The client-side model: recaps, the instant acknowledgement and progress updates (CLIENT_MODEL). */
+  clientModel: string;
+  clientEffort: AnthropicEffort | null;
 }
 
 export class ConfigError extends Error {
@@ -33,9 +32,8 @@ export class ConfigError extends Error {
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 export const DEFAULT_WEB_DIST = resolve(HERE, '../../web/dist');
-export const DEFAULT_RECAP_MODEL = 'claude-sonnet-5-5';
-export const DEFAULT_RECAP_EFFORT: AnthropicEffort = 'medium';
-export const DEFAULT_ACK_MODEL = 'claude-haiku-5-5';
+export const DEFAULT_CLIENT_MODEL = 'claude-sonnet-5-5';
+export const DEFAULT_CLIENT_EFFORT: AnthropicEffort = 'medium';
 export const MIN_TOKEN_LENGTH = 4;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { settingsPath?: string } = {}): WebHostConfig {
@@ -44,8 +42,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { setting
   if (accessToken.length < MIN_TOKEN_LENGTH) problems.push(`APP_ACCESS_TOKEN must be set to at least ${MIN_TOKEN_LENGTH} characters (same value as the agent server).`);
   const agentUrl = (env.AGENT_URL?.trim() || 'ws://localhost:8788').replace(/\/+$/, '');
   if (!/^wss?:\/\//.test(agentUrl)) problems.push('AGENT_URL must be a ws:// or wss:// URL of the agent server.');
-  const recapEffort = env.RECAP_EFFORT?.trim() || DEFAULT_RECAP_EFFORT;
-  if (recapEffort && !isAnthropicEffort(recapEffort)) problems.push(`RECAP_EFFORT must be one of low, medium, high, xhigh, max (got "${recapEffort}").`);
+  const clientEffort = env.CLIENT_EFFORT?.trim() || env.RECAP_EFFORT?.trim() || DEFAULT_CLIENT_EFFORT;
+  if (!isAnthropicEffort(clientEffort)) problems.push(`CLIENT_EFFORT must be one of low, medium, high, xhigh, max (got "${clientEffort}").`);
   if (problems.length) throw new ConfigError(problems);
   const settings = opts.settingsPath ? { settingsPath: opts.settingsPath } : {};
   return {
@@ -55,8 +53,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { setting
     webDist: env.WEB_DIST?.trim() ? resolve(env.WEB_DIST) : DEFAULT_WEB_DIST,
     deepgramApiKey: resolveDeepgramKey({ env, ...settings })?.key ?? null,
     anthropicApiKey: resolveApiKey({ env, ...settings })?.key ?? null,
-    recapModel: env.RECAP_MODEL?.trim() || DEFAULT_RECAP_MODEL,
-    recapEffort: recapEffort as AnthropicEffort | null,
-    ackModel: env.ACK_MODEL?.trim() || DEFAULT_ACK_MODEL,
+    clientModel: env.CLIENT_MODEL?.trim() || env.RECAP_MODEL?.trim() || DEFAULT_CLIENT_MODEL,
+    clientEffort: clientEffort as AnthropicEffort,
   };
 }

@@ -5,8 +5,8 @@
  *   GET  /api/config           where the agent server is; which helpers are on
  *   GET  /api/deepgram/token   short-lived Deepgram token (browser streams audio to Deepgram itself)
  *   POST /api/recap            recap summary (Sonnet 5.5, medium effort)
- *   POST /api/ack              instant "starting on it" sentence (Haiku)
- *   POST /api/progress         spoken progress update while the agent works (Haiku)
+ *   POST /api/ack              instant "starting on it" sentence (client model)
+ *   POST /api/progress         spoken progress update while the agent works (client model)
  *   GET  *                     web app, SPA fallback
  * No agent and no audio pass through here.
  */

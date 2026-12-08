@@ -6,8 +6,9 @@
  *                                  the app may replace it with a model-written one)
  *   every INTERVAL of silence   -> an update about what happened since the last
  *                                  thing said, best first:
- *     1. a model-written update (optional `writer`, e.g. Haiku), requested
- *        WRITER_LEAD_MS before the update is due so it is normally ready
+ *     1. a model-written update (optional `writer`: the client model, Sonnet
+ *        5.5 at medium effort), requested as soon as there is something new
+ *        after the last update (WRITER_LEAD_MS before it's due) so it is ready
  *     2. the agent's own latest note, if it reads well aloud
  *     3. a summary of the steps ("So far I've read three files and edited
  *        the player list file.")
@@ -42,8 +43,8 @@ export interface ProgressRequest {
 export type ProgressWriter = (req: ProgressRequest) => Promise<string>;
 
 export const DEFAULT_INTERVAL_MS = 5000;
-/** The writer is asked this long before an update is due. */
-export const WRITER_LEAD_MS = 2500;
+/** The writer is asked this long before an update is due (Sonnet needs a few seconds). */
+export const WRITER_LEAD_MS = 4500;
 /** What "nothing new, just started" sounds like. */
 export const CONTINUING = 'Still on it.';
 

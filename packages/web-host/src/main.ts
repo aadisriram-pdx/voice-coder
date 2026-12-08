@@ -20,23 +20,26 @@ try {
 const cfg = config;
 const dg = cfg.deepgramApiKey ? createDeepgramClient({ auth: { kind: 'key', key: cfg.deepgramApiKey } }) : null;
 
+// One client-side model for every helper: recaps, the instant acknowledgement, progress updates.
+const client = cfg.anthropicApiKey ? createAnthropicClient({ apiKey: cfg.anthropicApiKey, model: cfg.clientModel, effort: cfg.clientEffort }) : null;
+
 const host = createWebHost({
   accessToken: cfg.accessToken,
   webDist: cfg.webDist,
   agentUrl: cfg.agentUrl,
   deepgramToken: dg ? () => dg.grantToken({ ttlSeconds: 60 }) : null,
   recap: cfg.anthropicApiKey
-    ? createRecapSummarizer(createAnthropicClient({ apiKey: cfg.anthropicApiKey, model: cfg.recapModel, effort: cfg.recapEffort }))
+    ? createRecapSummarizer(client!)
     : null,
-  ack: cfg.anthropicApiKey ? createAckWriter(createAnthropicClient({ apiKey: cfg.anthropicApiKey, model: cfg.ackModel, effort: null })) : null,
-  progress: cfg.anthropicApiKey ? createProgressWriter(createAnthropicClient({ apiKey: cfg.anthropicApiKey, model: cfg.ackModel, effort: null })) : null,
+  ack: client ? createAckWriter(client) : null,
+  progress: client ? createProgressWriter(client) : null,
 });
 
 host.server.listen(Number(process.env.PORT) || cfg.port, '0.0.0.0', () => {
   const addr = host.server.address();
   const port = typeof addr === 'object' && addr ? addr.port : cfg.port;
   console.log(`[web] Voice Coder on http://localhost:${port}  (agent: ${cfg.agentUrl})`);
-  console.log(`[web] speech: ${dg ? 'Deepgram (browser, short-lived tokens)' : 'browser fallback (no Deepgram key)'}; recaps: ${cfg.anthropicApiKey ? `${cfg.recapModel} (${cfg.recapEffort})` : 'deterministic only'}; acks: ${cfg.anthropicApiKey ? cfg.ackModel : 'built-in only'}`);
+  console.log(`[web] speech: ${dg ? 'Deepgram (browser, short-lived tokens)' : 'browser fallback (no Deepgram key)'}; client model (recaps, acks, progress): ${client ? `${cfg.clientModel} (${cfg.clientEffort})` : 'none — built-in text only'}`);
 });
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => void host.close().then(() => process.exit(0)));

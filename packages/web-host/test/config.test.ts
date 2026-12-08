@@ -11,7 +11,7 @@ describe('web host config', () => {
   it('needs only the access code; agent URL defaults to the local agent server', () => {
     assert.throws(() => loadConfig({}, { settingsPath: none }), /APP_ACCESS_TOKEN/);
     const c = loadConfig({ APP_ACCESS_TOKEN: '0123456789abcdef' }, { settingsPath: none });
-    assert.deepEqual([c.agentUrl, c.port, c.deepgramApiKey, c.anthropicApiKey, c.recapModel, c.recapEffort], ['ws://localhost:8788', 8787, null, null, 'claude-sonnet-5-5', 'medium']);
+    assert.deepEqual([c.agentUrl, c.port, c.deepgramApiKey, c.anthropicApiKey, c.clientModel, c.clientEffort], ['ws://localhost:8788', 8787, null, null, 'claude-sonnet-5-5', 'medium']);
     assert.throws(() => loadConfig({ APP_ACCESS_TOKEN: '0123456789abcdef', AGENT_URL: 'https://x' }, { settingsPath: none }), /AGENT_URL/);
   });
 

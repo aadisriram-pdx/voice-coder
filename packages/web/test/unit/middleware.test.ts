@@ -106,11 +106,11 @@ test('progress updates come from the model when it is ready in time, written fro
   c.submit('fix the bash env leak', 'voice');
   await waitFor(() => !c.getState().announcement);
   await waitFor(() => c.getState().conversation.activity?.startsWith('Reading') === true);
-  advance(2600);
+  advance(600);
   c.pulse(); // asks the writer ahead of time
   assert.deepEqual(asked[0]?.recent, ['Note: Let me look at the relevant code first.', 'Read bash.ts']);
   await new Promise((r) => setTimeout(r, 0));
-  advance(2400);
+  advance(4400);
   c.pulse();
   assert.equal(speechOut.spoken.at(-1), 'I found the bash tool and I am about to stop it passing secrets to child processes.');
   c.abort();
