@@ -18,7 +18,7 @@ No hardcoded secrets, dynamic port binding (`$PORT` on `0.0.0.0`), no local data
 ## Run it locally
 ```bash
 npm install
-cp .env.example .env    # set APP_ACCESS_TOKEN (openssl rand -hex 16); keys can also come from ~/.claude/settings.json
+cp .env.example .env    # set APP_ACCESS_TOKEN (4+ chars, typed once per device); keys can also come from ~/.claude/settings.json
 npm run app             # builds the web app, starts the agent server (:8788) and the web host (http://localhost:8787)
 ```
 Open http://localhost:8787 and enter the access code. Mic access works on `localhost`; from a phone on your LAN the browser needs HTTPS, so test the phone path after deploy (or through a tunnel).

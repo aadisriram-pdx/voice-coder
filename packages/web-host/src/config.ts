@@ -32,7 +32,7 @@ export class ConfigError extends Error {
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 export const DEFAULT_WEB_DIST = resolve(HERE, '../../web/dist');
 export const DEFAULT_RECAP_MODEL = 'claude-haiku-5-5';
-export const MIN_TOKEN_LENGTH = 16;
+export const MIN_TOKEN_LENGTH = 4;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { settingsPath?: string } = {}): WebHostConfig {
   const problems: string[] = [];

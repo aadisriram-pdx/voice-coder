@@ -13,7 +13,7 @@ const Q = {
 
 const show = (c: AskCue) => (c.kind === 'say' ? c.text : c.kind === 'gap' ? `<gap ${c.ms}>` : c.kind === 'send' ? `<send ${JSON.stringify(c.answer)}>` : '<wait>');
 
-/** Pull cues until wait/send or `stop` returns true for the cue just played. */
+/** Pull cues until wait/send, or until `stop` is true for the cue just played. */
 function play(f: AskFlow, stop: (c: AskCue) => boolean = () => false): string[] {
   const out: string[] = [];
   for (let i = 0; i < 100; i++) {
@@ -38,85 +38,109 @@ describe('AskFlow', () => {
       '<gap 2000>',
       'Option three: Bump the timeout. Quickest, but hides the bug.',
       '<gap 2000>',
-      "You didn't bookmark any. Say a number, say repeat to hear them again, or say your own answer.",
+      'No options were bookmarked. Say repeat to hear them again, or a number.',
       '<wait>',
     ]);
     assert.equal(f.phase, 'choosing');
   });
 
-  it('bookmark stars the option just read and moves on; the review recaps the bookmarks; choosing is read back, then sent', () => {
+  it('bookmark stars the option and moves on; the review repeats only the bookmarked ones; pick sends and ends', () => {
     const f = new AskFlow(Q, { gapMs: 10 });
     play(f, isOption(1));
-    f.hear('Bookmark.'); // while option one plays: gap skipped, straight to option two
+    assert.ok(f.hear('Bookmark.')); // while option one plays: gap skipped, straight to option two
     assert.deepEqual(play(f, isOption(2)), ['Bookmarked.', 'Option two: Retry the confirm click.']);
-    assert.deepEqual(play(f, (c) => c.kind === 'gap'), ['<gap 10>']);
-    f.hear('bookmark that'); // in the gap after option two
-    assert.deepEqual(f.snapshot().bookmarks, [0, 1]);
+    play(f, isOption(3));
+    assert.ok(f.hear('okay bookmark that one'));
+    assert.deepEqual(f.snapshot().bookmarks, [0, 2]);
     assert.deepEqual(play(f), [
       'Bookmarked.',
-      'Option three: Bump the timeout. Quickest, but hides the bug.',
-      '<gap 10>',
       'You bookmarked two options.',
       '<gap 10>',
       'Option one: Wait for the Stripe ready event. Recommended.',
       '<gap 10>',
-      'Option two: Retry the confirm click.',
+      'Option three: Bump the timeout. Quickest, but hides the bug.',
       '<gap 10>',
-      'Which one? Say its number.',
+      'Which one?',
       '<wait>',
     ]);
-    f.hear('two');
-    assert.equal(f.phase, 'confirm');
-    assert.deepEqual(play(f), ['Going with option two, Retry the confirm click. Say no to change.', '<gap 10>', '<send {"kind":"option","index":1}>']);
+    assert.ok(f.hear('pick three'));
+    assert.deepEqual(play(f), ['<send {"kind":"option","index":2}>']);
     assert.equal(f.phase, 'done');
+    assert.equal(f.hear('bookmark'), false, 'nothing after done');
   });
 
-  it('bookmark uses the option current when the user started talking', () => {
+  it('pick while an option is read (or in the review) chooses that option at once', () => {
+    const f = new AskFlow(Q, { gapMs: 0 });
+    play(f, isOption(2));
+    f.hear('pick');
+    assert.deepEqual(play(f), ['<send {"kind":"option","index":1}>']);
+
+    const g = new AskFlow(Q, { gapMs: 0 });
+    play(g, isOption(1));
+    g.hear('bookmark');
+    play(g, isOption(3));
+    g.hear('bookmark');
+    play(g, (c) => c.kind === 'say' && c.text.startsWith('Option one:') && g.phase === 'review');
+    g.hear('pick this one');
+    assert.deepEqual(play(g), ['<send {"kind":"option","index":0}>']);
+  });
+
+  it('words act on the option current when the user started talking; they can also name one', () => {
     const f = new AskFlow(Q, { gapMs: 10 });
     play(f, isOption(2));
     f.hear('bookmark', 0); // started during option one's gap, transcript landed late
-    assert.deepEqual(f.snapshot().bookmarks, [0]);
+    f.hear('bookmark option three');
+    assert.deepEqual(f.snapshot().bookmarks, [0, 2]);
   });
 
-  it('one bookmark: "yes" picks it; "no" during the read-back cancels', () => {
+  it('our own audio in front of the word still counts; a stray number or sentence while reading is ignored', () => {
+    const f = new AskFlow(Q, { gapMs: 0 });
+    play(f, isOption(2));
+    assert.equal(f.hear('two'), false);
+    assert.equal(f.hear('retry the confirm click'), false);
+    assert.ok(f.hear('retry the confirm click bookmark'));
+    assert.deepEqual(f.snapshot().bookmarks, [1]);
+    assert.equal(f.hear('Bookmarked.'), false, 'our acknowledgement echoed back is not a bookmark');
+  });
+
+  it('one bookmark: "yes" picks it; numbers and free-form answers once choosing', () => {
     const f = new AskFlow(Q, { gapMs: 0 });
     play(f, isOption(3));
     f.hear('star it');
     const review = play(f);
     assert.ok(review.includes('You bookmarked one option.'));
-    assert.equal(review.at(-2), 'Want that one? Say yes, or another number.');
+    assert.equal(review.at(-2), 'Want that one? Say yes, or a number.');
     f.hear('yes');
-    assert.equal(play(f, (c) => c.kind === 'say')[0], 'Going with option three, Bump the timeout. Say no to change.');
-    f.hear('no');
-    assert.deepEqual(play(f), ['Okay. Which one? Say its number, or repeat.', '<wait>']);
-    assert.equal(f.snapshot().pending, null);
-    f.hear('the first one');
-    assert.equal(play(f).at(-1), '<send {"kind":"option","index":0}>');
+    assert.deepEqual(play(f), ['<send {"kind":"option","index":2}>']);
+
+    const g = new AskFlow(Q, { gapMs: 0 });
+    play(g);
+    g.hear('the first one');
+    assert.deepEqual(play(g), ['<send {"kind":"option","index":0}>']);
+
+    const h = new AskFlow(Q, { gapMs: 0 });
+    play(h);
+    h.hear('mock stripe in the tests instead');
+    assert.deepEqual(play(h), ['<send {"kind":"other","text":"mock stripe in the tests instead"}>']);
   });
 
-  it('back replays every option keeping bookmarks; repeat while reading rereads the current option', () => {
+  it('repeat rereads the current option; next skips the gap; back replays all, keeping bookmarks; repeat when choosing replays the review', () => {
     const f = new AskFlow(Q, { gapMs: 0 });
     play(f, isOption(2));
     f.hear('repeat');
     assert.equal(play(f, isOption(2)).at(-1), 'Option two: Retry the confirm click.');
+    f.hear('next');
+    assert.ok(play(f, isOption(3)).at(0)!.startsWith('Option three:'), 'gap skipped');
     f.hear('bookmark');
+    play(f);
+    assert.equal(f.phase, 'choosing');
+    f.hear('repeat');
+    assert.equal(play(f, (c) => c.kind === 'say')[0], 'You bookmarked one option.');
     play(f);
     f.hear('read them again');
     assert.equal(f.phase, 'reading');
-    assert.deepEqual(f.snapshot().bookmarks, [1]);
+    assert.deepEqual(f.snapshot().bookmarks, [2]);
     assert.equal(play(f, (c) => c.kind === 'say')[0], 'How should I fix the race? Three options.');
-  });
-
-  it('a number mid-reading chooses at once; free text is a confirmed free-form answer', () => {
-    const f = new AskFlow(Q, { gapMs: 0 });
-    play(f, isOption(1));
-    f.hear('option three');
-    assert.equal(play(f).at(-1), '<send {"kind":"option","index":2}>');
-
-    const g = new AskFlow(Q, { gapMs: 0 });
-    play(g);
-    g.hear('mock stripe in the tests instead');
-    assert.deepEqual(play(g), ['Going with: mock stripe in the tests instead. Say no to change.', '<gap 0>', '<send {"kind":"other","text":"mock stripe in the tests instead"}>']);
   });
 
   it('halt goes quiet and waits; taps toggle bookmarks', () => {
@@ -137,7 +161,7 @@ describe('AskFlow', () => {
     assert.equal(matchOption('the third one', labels), 2);
     assert.equal(matchOption('retry the confirm click', labels), 1);
     assert.equal(matchOption('seven', labels), null);
-    for (const s of ['bookmark', 'Book mark.', 'bookmark that', 'star it', 'yes', 'no', 'repeat', 'read them again', 'unbookmark']) assert.ok(isAskControl(s), s);
-    for (const s of ['two', 'bookmark the login page', 'fix it']) assert.ok(!isAskControl(s), s);
+    for (const s of ['bookmark', 'Book mark.', 'okay bookmark that', 'star it', 'pick', 'Pick this one.', 'pick option two', 'yes', 'repeat', 'next', 'read them again', 'unbookmark']) assert.ok(isAskControl(s), s);
+    for (const s of ['two', 'Bookmarked.', 'fix it', 'picking up the pace']) assert.ok(!isAskControl(s), s);
   });
 });

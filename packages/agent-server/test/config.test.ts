@@ -11,7 +11,7 @@ const base = { APP_ACCESS_TOKEN: '0123456789abcdef', ANT_API_KEY: 'k' };
 describe('agent server config', () => {
   it('requires an access code and an Anthropic key, listing every problem', () => {
     assert.throws(() => loadConfig({}, { settingsPath: none }), (e: unknown) => e instanceof ConfigError && /APP_ACCESS_TOKEN/.test(e.message) && /ANT_API_KEY/.test(e.message));
-    assert.throws(() => loadConfig({ ...base, APP_ACCESS_TOKEN: 'short' }, { settingsPath: none }), /at least 16/);
+    assert.throws(() => loadConfig({ ...base, APP_ACCESS_TOKEN: 'abc' }, { settingsPath: none }), /at least 4/);
     assert.throws(() => loadConfig({ ...base, AGENT_EFFORT: 'turbo' }, { settingsPath: none }), /AGENT_EFFORT/);
     assert.throws(() => loadConfig({ ...base, MAX_SESSIONS: '0' }, { settingsPath: none }), /MAX_SESSIONS/);
   });

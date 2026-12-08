@@ -29,9 +29,10 @@
  * Ask flow (voice mode, reply with a question): after the reply's voice text
  *   the middleware AskFlow reads the question, then each option with a 2 s
  *   gap (mic open) between them. "bookmark" stars the option being read or
- *   just read and moves on; after the last option the bookmarks are recapped
- *   ("You bookmarked two options." + each one) and the user chooses. A choice
- *   is read back ("Going with option two… Say no to change.") then sent.
+ *   just read and moves on; "pick" chooses it, sends the answer and ends the
+ *   flow. After the last option the bookmarks are recapped ("You bookmarked
+ *   two options." + each one) and the user picks. While options are read,
+ *   anything that isn't a flow word is treated like echo: playback resumes.
  *   Taps still answer at once; text mode uses the question card only.
  *
  * Peek shows the transcript over voice mode without touching playback.
@@ -57,7 +58,6 @@ import {
   AskFlow,
   DEFAULT_GAP_MS,
   isAskControl,
-  matchOption,
   parseCommand,
   ProgressLoop,
   RecapBook,
@@ -505,6 +505,12 @@ export class AppController {
     }
   }
 
+  /** While the flow reads aloud, only its own words count: anything else (echo, chatter) is a false alarm. */
+  #askNoise(text: string): boolean {
+    if (!this.#ask || this.#ask.flow.phase === 'choosing' || this.#ask.flow.phase === 'done') return false;
+    return !isAskControl(text) && !isStopCommand(text) && !parseCommand(text);
+  }
+
   /** The mic should stay open: something is playing, or the ask flow is listening for the user. */
   #wantsMic(): boolean {
     return this.#audible() || (!!this.#ask && this.#ask.flow.phase !== 'done');
@@ -563,7 +569,7 @@ export class AppController {
         this.#barged = false;
         this.#set({ mic: 'off', partial: '' });
         const text = e.text.trim();
-        if (!text || (barged && this.#isEcho(text))) {
+        if (!text || (barged && (this.#isEcho(text) || this.#askNoise(text)))) {
           this.#askAt = null;
           if (barged && this.#announcementPaused) {
             this.#announcementPaused = false; // false alarm: carry on
@@ -620,11 +626,7 @@ export class AppController {
   #isEcho(text: string): boolean {
     // Commands and short option answers always count as the user, even if the agent just said those words.
     if (isStopCommand(text)) return false;
-    if (this.#ask) {
-      const short = text.trim().split(/\s+/).length <= 4;
-      const labels = this.#ask.flow.question.options.map((o) => o.label);
-      if (isAskControl(text) || (short && matchOption(text, labels) !== null)) return false;
-    }
+    if (this.#ask && isAskControl(text)) return false;
     const reply = this.#playingReply();
     if (reply?.question && text.trim().split(/\s+/).length <= 4 && parseAnswer(text, reply.question).kind === 'option') return false;
     const p = this.#state.playback;

@@ -113,7 +113,7 @@ describe('WebSocketGateway', () => {
     c.submit('the checkout tests are flaky', 'text');
     await waitFor(() => voicePhase(c.getState()) === 'waiting', 8000);
     assert.equal(c.getState().workspaceLabel, 'demo-workspace', 'label arrives with the server hello');
-    assert.equal(c.submit('one', 'voice'), 'command', 'the ask flow reads the choice back first');
+    assert.equal(c.submit('pick one', 'voice'), 'command', 'the ask flow handles the choice');
     await waitFor(() => c.getState().agent === 'idle' && /Wait for the Stripe ready event/.test(c.getState().conversation.lastResult?.response.text ?? ''), 8000);
     c.dispose();
   });

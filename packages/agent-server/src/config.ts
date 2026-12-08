@@ -34,7 +34,7 @@ export class ConfigError extends Error {
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 /** Repo-root ./workspace (git-ignored) unless WORKSPACE_DIR is set. */
 export const DEFAULT_WORKSPACE_ROOT = resolve(HERE, '../../../workspace');
-export const MIN_TOKEN_LENGTH = 16;
+export const MIN_TOKEN_LENGTH = 4;
 export const DEFAULT_APP_EFFORT: AnthropicEffort = 'high';
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { settingsPath?: string } = {}): AgentServerConfig {
