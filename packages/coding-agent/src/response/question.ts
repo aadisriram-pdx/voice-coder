@@ -16,7 +16,8 @@
 
 export const ASK_TAG = 'ask_user';
 export const MIN_OPTIONS = 2;
-export const MAX_OPTIONS = 6;
+/** Read aloud one at a time, so few: more than this are trimmed (the recommended one is kept). */
+export const MAX_OPTIONS = 3;
 export const ANSWER_PREFIX = '[Answer to your question]';
 
 export interface QuestionOption {
@@ -73,7 +74,7 @@ export function validateQuestion(data: unknown): ParsedQuestion {
   const question = plain(data.question);
   if (!question) return { kind: 'invalid', reason: 'question must be a non-empty string' };
   if (!Array.isArray(data.options)) return { kind: 'invalid', reason: 'options must be an array' };
-  if (data.options.length < MIN_OPTIONS || data.options.length > MAX_OPTIONS) {
+  if (data.options.length < MIN_OPTIONS) {
     return { kind: 'invalid', reason: `options must have ${MIN_OPTIONS} to ${MAX_OPTIONS} entries` };
   }
 
@@ -94,7 +95,16 @@ export function validateQuestion(data: unknown): ParsedQuestion {
     if (recommended) recommendedTaken = true;
     options.push({ label, ...(description ? { description } : {}), recommended });
   }
-  return { kind: 'ok', question: { question, options } };
+  return { kind: 'ok', question: { question, options: trimOptions(options) } };
+}
+
+/** At most MAX_OPTIONS, in their original order, always keeping the recommended one. */
+function trimOptions(options: QuestionOption[]): QuestionOption[] {
+  if (options.length <= MAX_OPTIONS) return options;
+  const rec = options.find((o) => o.recommended);
+  const keep = new Set(options.filter((o) => o !== rec).slice(0, rec ? MAX_OPTIONS - 1 : MAX_OPTIONS));
+  if (rec) keep.add(rec);
+  return options.filter((o) => keep.has(o));
 }
 
 /** The prompt text the middleware sends back once the user has answered. */

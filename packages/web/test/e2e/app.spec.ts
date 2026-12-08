@@ -84,17 +84,17 @@ test('ask flow: options read one by one, "bookmark" stars them, review repeats t
   await finishSpeech(page);
 
   // Question on its own, then option one with the panel tracking it.
-  await expect.poll(() => lastSpoken(page)).toBe('How should I fix the race? Three options.');
+  await expect.poll(() => lastSpoken(page), { intervals: [50], timeout: 10_000 }).toBe('How should I fix the race? Three options.');
   await expect(page.getByTestId('wait-panel')).toContainText('Say “bookmark” to save an option');
-  await expect.poll(() => lastSpoken(page)).toMatch(/^Option one: Wait for the Stripe ready event\. Recommended\./);
+  await expect.poll(() => lastSpoken(page), { intervals: [50], timeout: 10_000 }).toMatch(/^Option one: Wait for the Stripe ready event\. Recommended\./);
   await expect(page.locator('.wait-row[data-current=true] [data-testid=wait-option]')).toHaveAttribute('data-n', '1');
   expect((await spoken(page)).join(' ')).not.toContain('await page.click');
 
   await talk(page, 'bookmark');
   await expect(page.locator('[data-testid=bookmark][data-n="1"]')).toHaveAttribute('aria-pressed', 'true');
-  await expect.poll(() => lastSpoken(page)).toMatch(/^Option two:/);
+  await expect.poll(() => lastSpoken(page), { intervals: [50], timeout: 10_000 }).toMatch(/^Option two:/);
   await page.locator('[data-testid=bookmark][data-n="3"]').click(); // a tap works too
-  await expect.poll(() => lastSpoken(page), { timeout: 10_000 }).toBe('Which one?');
+  await expect.poll(() => lastSpoken(page), { intervals: [50], timeout: 10_000 }).toBe('Which one?');
   const all = await spoken(page);
   expect(all.slice(all.indexOf('You bookmarked two options.')).map((t) => t.split(':')[0])).toEqual([
     'You bookmarked two options.',
@@ -121,7 +121,7 @@ test('ask flow: a tap on an option answers at once', async ({ page }) => {
   await say(page, 'the checkout tests are flaky');
   await expect(phase(page)).toHaveAttribute('data-phase', 'speaking');
   await finishSpeech(page);
-  await expect.poll(() => lastSpoken(page)).toMatch(/^Option one:/);
+  await expect(page.getByTestId('wait-option')).toHaveCount(3);
   await page.locator('[data-testid=wait-option][data-n="1"]').click();
   await expect(phase(page)).toHaveAttribute('data-phase', 'working');
   await page.getByTestId('to-text').click();
@@ -149,17 +149,12 @@ for (const style of ['pulldown', 'sheet', 'split'] as const) {
   });
 }
 
-test('peek style is a setting in the peek header, remembered across reloads', async ({ page }) => {
-  await page.goto(APP);
-  await page.getByTestId('peek-toggle').click();
-  await expect(page.getByTestId('app')).toHaveAttribute('data-peek', 'pulldown');
-  await page.getByTestId('peek-style-sheet').click();
-  await expect(page.getByTestId('app')).toHaveAttribute('data-peek', 'sheet');
-  await page.reload();
+test('peek has no style switcher; the style comes from ?peek=', async ({ page }) => {
+  await page.goto(`${APP}&peek=sheet`);
   await page.getByTestId('peek-toggle').click();
   await expect(page.getByTestId('app')).toHaveAttribute('data-peek', 'sheet');
+  await expect(page.locator('[data-testid^=peek-style-]')).toHaveCount(0);
 });
-
 test('steer by voice while working; stop by voice and by button', async ({ page }) => {
   await page.goto(APP);
   await say(page, 'fix the bash env leak');
@@ -260,7 +255,7 @@ test('recap in voice mode: instant, spoken, and "done" returns', async ({ page }
   await finishSpeech(page);
   await say(page, 'Claude recap');
   await expect(page.getByTestId('recap-mode')).toBeVisible();
-  await expect(page.getByTestId('announcement')).toContainText('You asked me to run the tests');
+  await expect(page.getByTestId('announcement')).toContainText('Recently you asked me to run the tests');
   await page.evaluate(() => window.__vc!.speechOut.finish());
   await say(page, 'done');
   await expect(page.getByTestId('recap-mode')).toHaveCount(0);

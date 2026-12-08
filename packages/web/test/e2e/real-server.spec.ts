@@ -46,7 +46,7 @@ test('?code= in the link unlocks once and is removed from the address bar', asyn
 });
 
 test('voice: the real agent asks a question; the ask flow reads it; "pick" during option two sends it', async ({ page }) => {
-  await unlock(page, '?speech=fake&progress=0&gap=200');
+  await unlock(page, '?speech=fake&progress=0&gap=1500');
   await say(page, 'the checkout tests are flaky');
   const view = page.getByTestId('voice-view');
   await expect(view).toHaveAttribute('data-phase', 'working');
@@ -54,15 +54,18 @@ test('voice: the real agent asks a question; the ask flow reads it; "pick" durin
   await expect(view).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 });
   await page.evaluate(() => window.__vc!.speechOut.finish());
   await expect(page.getByTestId('wait-option')).toHaveCount(3);
-  await expect.poll(() => page.evaluate(() => window.__vc!.speechOut.spoken.at(-1))).toMatch(/^Option one:/);
-  await expect.poll(() => page.evaluate(() => window.__vc!.speechOut.spoken.at(-1))).toMatch(/^Option two:/);
+  await expect.poll(() => page.evaluate(() => window.__vc!.speechOut.spoken.at(-1)), { intervals: [50], timeout: 15_000 }).toMatch(/^Option one:/);
+  // Say "pick" in the gap right after option two (the option last read out).
+  await expect
+    .poll(() => page.evaluate(() => /^Option two:/.test(window.__vc!.speechOut.spoken.at(-1) ?? '') && window.__vc!.controller.getState().announcement === null), { intervals: [50], timeout: 15_000 })
+    .toBe(true);
   await page.evaluate(() => {
     window.__vc!.speechIn.say('pick'); // the mic is open while options play
     window.__vc!.speechIn.stop();
   });
   await expect.poll(() => page.evaluate(() => window.__vc!.speechOut.spoken.at(-1)), { timeout: 10_000 }).toBe('Okay, going with Retry the confirm click.');
   const spoken = await page.evaluate(() => window.__vc!.speechOut.spoken);
-  expect(spoken).toContain('Option one: Wait for the Stripe ready event. Recommended. Deterministic.');
+  expect(spoken).toContain('Option one: Wait for the Stripe ready event. Recommended.');
 });
 
 test('recap is answered on the client, instantly, from this session only', async ({ page, browser }) => {
@@ -73,7 +76,7 @@ test('recap is answered on the client, instantly, from this session only', async
   await expect(page.getByTestId('msg-reply').last()).toContainText('Saved your note', { timeout: 10_000 });
   await input.fill('recap');
   await input.press('Enter');
-  await expect(page.getByTestId('note').last()).toContainText('You asked me to remember the release notes');
+  await expect(page.getByTestId('note').last()).toContainText('Recently you asked me to remember the release notes');
 
   // A second person (fresh browser profile = new session id) has their own history.
   const other = await browser.newContext();

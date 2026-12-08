@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { isSpeaking, PEEK_STYLES, voicePhase, type AppController, type AppState, type PeekStyle } from '../app/controller.ts';
+import { isSpeaking, voicePhase, type AppController, type AppState, type PeekStyle } from '../app/controller.ts';
 import { codeBlocks, describeTool, type ReplyItem, type TranscriptItem } from '../conversation/conversation.ts';
 import { buildKaraoke, nowLine, toolIcon, toolResult } from '../conversation/karaoke.ts';
 import { Icon, STATUS_LABEL, Wave, WorkspacePill } from './bits.tsx';
@@ -34,14 +34,6 @@ export function TranscriptLayer({ state, controller }: { state: AppState; contro
               <span className="sub">{style === 'split' ? 'Voice continues above' : playing ? 'Voice still playing' : 'Voice session'}</span>
             </div>
             <span className="grow" />
-            <div className="seg peek-seg" role="radiogroup" aria-label="Peek style">
-              {PEEK_STYLES.map((k) => (
-                <label key={k} className="seg-opt" data-testid={`peek-style-${k}`}>
-                  <input type="radio" name="peek-style" checked={style === k} onChange={() => controller.setPeekStyle(k)} />
-                  <Icon name={PEEK_ICON[k]} />
-                </label>
-              ))}
-            </div>
             <button className="btn btn-secondary pill-btn" data-testid="peek-close" onClick={() => controller.closePeek()}>
               <Icon name={style === 'pulldown' ? 'ph-caret-up' : 'ph-caret-down'} />
               Close
@@ -162,8 +154,6 @@ function Item({ item, speaking, open, bookmarks, controller }: { item: Transcrip
       );
   }
 }
-
-const PEEK_ICON: Record<PeekStyle, string> = { pulldown: 'ph-arrow-line-down', sheet: 'ph-cards', split: 'ph-rows' };
 
 const TOOL_VERB: Record<string, string> = { read: 'Read', write: 'Wrote', edit: 'Edited', bash: 'Ran' };
 

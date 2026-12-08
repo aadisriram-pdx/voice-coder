@@ -1,6 +1,6 @@
 /**
- * Recap summaries for the middleware's RecapBook, written by a fast model
- * (Haiku by default, same Anthropic key). Called off the critical path: the
+ * Recap summaries for the middleware's RecapBook, written by a model
+ * (Sonnet 5.5 at medium effort by default, same Anthropic key). Called off the critical path: the
  * client prefetches after every turn and on each recap step, and speaks a
  * deterministic recap whenever a summary isn't ready, so latency here never
  * reaches the user. Output is forced speakable and capped in code.
@@ -17,7 +17,8 @@ export type RecapSummarizerFn = (req: RecapRequest, signal?: AbortSignal) => Pro
 
 export const RECAP_SYSTEM = `You recap a voice coding session for someone who is listening, not reading (they may be driving).
 Write plain spoken English. No code, commands, file paths with slashes, URLs, markdown, lists or symbols.
-Say what the user asked for and what happened, in order. Be specific, never vague.
+Summarise; never narrate turn by turn. Do not use "first", "then", "next", "after that" or "finally", and do not number turns.
+Be specific, never vague.
 Output only the recap text.`;
 
 const MAX_TURN_CHARS = 1200;
@@ -26,7 +27,7 @@ export function recapUserMessage(req: RecapRequest): string {
   const fmt = (t: TurnRecord, i: number) =>
     `Turn ${i + 1}\nUser asked: ${clip(t.prompt)}\nStatus: ${t.status}\nAssistant said: ${clip(t.voice)}`;
   if (req.kind === 'window') {
-    return `Recap these ${req.turns.length} most recent turns in at most 4 short sentences, one per turn after a short opener.\n\n${req.turns.map(fmt).join('\n\n')}`;
+    return `Summarise these ${req.turns.length} most recent turns as one connected recap in at most 3 short sentences: what we have been working on overall, what got done, and where things stand now (including anything waiting on the user). Merge related turns; do not go turn by turn.\n\n${req.turns.map(fmt).join('\n\n')}`;
   }
   return `Recap this one earlier turn in at most 2 short sentences. Start with "Before that,". End with: "Say recap to go further back, or done."\n\n${fmt(req.turn, 0)}`;
 }
@@ -38,7 +39,7 @@ export function createRecapSummarizer(model: ModelClient, opts: { timeoutMs?: nu
       system: RECAP_SYSTEM,
       messages: [{ role: 'user', content: [{ type: 'text', text: recapUserMessage(req) }] }],
       tools: [],
-      maxTokens: 300,
+      maxTokens: 1024, // medium effort may think a little before writing; the text itself is capped below
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     const text = res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(' ');

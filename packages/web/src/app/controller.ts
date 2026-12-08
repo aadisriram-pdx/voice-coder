@@ -78,6 +78,7 @@ import {
   shelve,
   spokenShelf,
   type AskSnapshot,
+  type RecapResult,
   type RecapSummarizer,
   type ShelfCommand,
   type ShelfItem,
@@ -181,6 +182,12 @@ export interface AppControllerDeps {
   shelfStore?: ShelfStore;
 }
 
+/** How long a recap waits for a summary that is being written before using the built-in one. */
+export const RECAP_WAIT_MS = 6000;
+
+/** Starting to talk this soon after an option begins means the previous one (reaction time). */
+export const ASK_REACTION_MS = 1500;
+
 const STOP_WORDS = /^(stop|cancel|abort|halt|never ?mind)[.!]?$/i;
 const MIC_OFF = /^(?:ok(?:ay)?[, ]+)?(?:stop listening|mic off|mute|end (?:the )?conversation|that'?s all(?: for now)?|goodbye|bye)[.!]?$/i;
 
@@ -221,6 +228,9 @@ export class AppController {
   #askDriver: number | null = null;
   /** Option that was current when the user started talking. */
   #askAt: number | null = null;
+  /** When the option being read started playing. */
+  #askOptionStartedAt: number | null = null;
+  #recapSeq = 0;
   /** Last text heard while armed that wasn't the user (echo): the stream must restart before it listens. */
   #armedText = '';
   #micErrors = 0;
@@ -469,6 +479,7 @@ export class AppController {
     if (this.#book.inRecap) {
       if (cmd?.kind === 'done') {
         this.#book.end();
+        this.#recapSeq++;
         this.#set({ recapMode: false });
         void this.#announce('Okay, back to now.').then((ok) => ok && this.#askKick());
         return 'command';
@@ -547,10 +558,21 @@ export class AppController {
   }
 
   #recap(): SubmitOutcome {
-    const r = this.#book.inRecap ? this.#book.step() : this.#book.start();
-    this.#dispatch({ type: 'local_note', label: 'Recap', text: r.text });
+    const kind = this.#book.inRecap ? 'step' : 'start';
+    const seq = ++this.#recapSeq;
     this.#set({ recapMode: true, notice: null });
-    void this.#announce(r.text);
+    const say = (r: RecapResult) => {
+      if (seq !== this.#recapSeq || !this.#book.inRecap) return; // superseded, or "done" meanwhile
+      this.#dispatch({ type: 'local_note', label: 'Recap', text: r.text });
+      void this.#announce(r.text);
+    };
+    if (!this.#book.pending(kind)) {
+      say(kind === 'step' ? this.#book.step() : this.#book.start());
+      return 'command';
+    }
+    // The summary is being written right now: a short wait beats a list of turns.
+    void this.#announce('One moment.');
+    void (kind === 'step' ? this.#book.stepWhenReady(RECAP_WAIT_MS) : this.#book.startWhenReady(RECAP_WAIT_MS)).then(say);
     return 'command';
   }
 
@@ -626,7 +648,9 @@ export class AppController {
     try {
       while (live()) {
         if (isUserTalking(this.#state)) return; // the user is talking: their utterance restarts us
+        const before = this.#ask!.flow.snapshot().current;
         const cue = this.#ask!.flow.next();
+        if (this.#ask!.flow.snapshot().current !== before) this.#askOptionStartedAt = this.#now();
         this.#askPublish();
         if (cue.kind === 'wait') {
           this.#arm();
@@ -803,7 +827,14 @@ export class AppController {
       this.#announcementPaused = true;
     }
     this.#barged = true;
-    if (this.#ask) this.#askAt = this.#ask.flow.snapshot().current;
+    if (this.#ask) {
+      // "pick" / "bookmark" mean the option last read out: just after the next one starts, that's the previous one.
+      const snap = this.#ask.flow.snapshot();
+      const started = this.#askOptionStartedAt;
+      const reading = this.#state.announcement !== null; // an option is playing right now (not a gap)
+      const justStarted = reading && started !== null && this.#now() - started < ASK_REACTION_MS && snap.previous >= 0;
+      this.#askAt = justStarted ? snap.previous : snap.current;
+    }
     this.#set({ mic: 'listening', partial: text, notice: null });
   }
 
@@ -816,7 +847,7 @@ export class AppController {
     const p = this.#state.playback;
     // Announcements report no word progress: treat all of their words as possibly heard.
     const spoken = this.#state.announcement ? this.#playedWords.length : (p?.spoken ?? -1);
-    return isLikelyEcho(text, recentlyPlayed(this.#playedWords, spoken));
+    return isLikelyEcho(text, recentlyPlayed(this.#playedWords, spoken, this.#ask ? 120 : 30));
   }
 
   /** Something the app is saying right now (reply or announcement). */
@@ -835,7 +866,8 @@ export class AppController {
     this.#stopAnnouncement();
     const seq = ++this.#announceSeq;
     this.#announcementPaused = false;
-    this.#playedWords = splitWords(text);
+    // The ask flow reads many short pieces into one open stream: echo can be any of them.
+    this.#playedWords = this.#ask ? [...this.#playedWords, ...splitWords(text)].slice(-120) : splitWords(text);
     this.#set({ announcement: text });
     this.#arm();
     await this.#out.speak(text, { rate: this.#state.speed });

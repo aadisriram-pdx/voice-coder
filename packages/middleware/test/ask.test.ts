@@ -36,7 +36,7 @@ describe('AskFlow', () => {
       '<gap 2000>',
       'Option two: Retry the confirm click.',
       '<gap 2000>',
-      'Option three: Bump the timeout. Quickest, but hides the bug.',
+      'Option three: Bump the timeout.',
       '<gap 2000>',
       'No options were bookmarked. Say repeat to hear them again, or a number.',
       '<wait>',
@@ -58,7 +58,7 @@ describe('AskFlow', () => {
       '<gap 10>',
       'Option one: Wait for the Stripe ready event. Recommended.',
       '<gap 10>',
-      'Option three: Bump the timeout. Quickest, but hides the bug.',
+      'Option three: Bump the timeout.',
       '<gap 10>',
       'Which one?',
       '<wait>',
@@ -83,6 +83,16 @@ describe('AskFlow', () => {
     play(g, (c) => c.kind === 'say' && c.text.startsWith('Option one:') && g.phase === 'review');
     g.hear('pick this one');
     assert.deepEqual(play(g), ['<send {"kind":"option","index":0}>']);
+  });
+
+  it('only labels are read aloud; snapshot tracks the option read before the current one', () => {
+    const f = new AskFlow(Q, { gapMs: 0 });
+    assert.ok(play(f).every((t) => !t.includes('Quickest')), 'descriptions stay on screen');
+    const g = new AskFlow(Q, { gapMs: 0 });
+    play(g, isOption(1));
+    assert.deepEqual([g.snapshot().current, g.snapshot().previous], [0, -1]);
+    play(g, isOption(2));
+    assert.deepEqual([g.snapshot().current, g.snapshot().previous], [1, 0]);
   });
 
   it('words act on the option current when the user started talking; they can also name one', () => {

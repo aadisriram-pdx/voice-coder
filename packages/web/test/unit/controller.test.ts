@@ -136,7 +136,7 @@ test('ask flow: question, then options one at a time with gaps; "bookmark" stars
   const t0 = Date.now();
   await waitFor(() => last().startsWith('Option one:'));
   assert.ok(Date.now() - t0 >= 30, 'gap before the first option');
-  assert.equal(last(), 'Option one: Wait for the Stripe ready event. Recommended. Deterministic, no extra retries.');
+  assert.equal(last(), 'Option one: Wait for the Stripe ready event. Recommended.');
   await waitFor(() => c.getState().announcement === null); // option one finished: now in the gap
   assert.equal(c.getState().mic, 'armed');
   talk('Bookmark.');
@@ -176,7 +176,7 @@ test('ask flow: "pick" while an option plays sends it; stray words and echo whil
   const gateway = new MockGateway({ stepMs: 0, toolMs: 0, connectMs: 0 });
   const speechIn = new FakeSpeechInput();
   const speechOut = new FakeSpeechOutput(30); // options take a while to read, so we can talk over them
-  const c = new AppController({ gateway, speechIn, speechOut, initialMode: 'voice', progressUpdates: false, askGapMs: 40 });
+  const c = new AppController({ gateway, speechIn, speechOut, initialMode: 'voice', progressUpdates: false, askGapMs: 400 });
   await c.start();
   const last = () => speechOut.spoken.at(-1) ?? '';
   c.submit('the checkout tests are flaky', 'text');
@@ -193,8 +193,8 @@ test('ask flow: "pick" while an option plays sends it; stray words and echo whil
   assert.equal(c.getState().ask?.phase, 'reading');
   await waitFor(() => last().startsWith('Option two:'));
 
-  // Echo in front of the word still works.
-  await waitFor(() => c.getState().mic === 'armed');
+  // Echo in front of the word still works. (Said in the gap after option two: that's the one last read out.)
+  await waitFor(() => c.getState().mic === 'armed' && !c.getState().announcement);
   const rec = record(gateway);
   speechIn.say('retry the confirm click pick');
   speechIn.stop();
@@ -357,4 +357,30 @@ test('open mic: "stop listening" ends it; text mode ends it; echo heard while ar
   assert.equal(c.getState().openMic, false);
   assert.equal(c.getState().mic, 'off');
   c.dispose();
+});
+
+test('ask flow: "pick" means the option last read out — just after the next one starts, that is the previous one', TIMING, async () => {
+  for (const [when, expected] of [['in the gap after option two', 1], ['as option three starts', 1], ['well into option three', 2]] as const) {
+    const gateway = new MockGateway({ stepMs: 0, toolMs: 0, connectMs: 0 });
+    const speechIn = new FakeSpeechInput();
+    const speechOut = new FakeSpeechOutput(60);
+    let clock = 0;
+    const c = new AppController({ gateway, speechIn, speechOut, initialMode: 'voice', progressUpdates: false, askGapMs: 300, now: () => clock });
+    await c.start();
+    const last = () => speechOut.spoken.at(-1) ?? '';
+    c.submit('the checkout tests are flaky', 'text');
+    await waitFor(() => c.getState().ask !== null);
+    speechOut.finish();
+    if (when === 'in the gap after option two') await waitFor(() => last().startsWith('Option two:') && !c.getState().announcement, 5000);
+    else await waitFor(() => last().startsWith('Option three:') && !!c.getState().announcement, 5000);
+    clock += when === 'well into option three' ? 3000 : 200; // ms since that option started
+    const rec = record(gateway);
+    speechIn.say('pick');
+    speechIn.stop();
+    await waitFor(() => rec.types().includes('turn_start'));
+    const start = rec.events.find((e) => e.type === 'turn_start');
+    assert.ok(start?.type === 'turn_start' && start.prompt.includes(`option ${expected + 1}:`), `${when}: ${start?.type === 'turn_start' ? start.prompt : ''}`);
+    await waitFor(() => c.getState().agent === 'idle');
+    c.dispose();
+  }
 });

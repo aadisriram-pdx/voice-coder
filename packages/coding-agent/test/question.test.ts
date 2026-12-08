@@ -63,12 +63,18 @@ describe('parseQuestion', () => {
     assert.deepEqual(r.kind === 'ok' && r.question.options.map((o) => o.recommended), [false, true, false]);
   });
 
+  it('more than 3 options are trimmed to 3, keeping the recommended one', () => {
+    const r = parseQuestion(ask({ question: 'Q?', options: ['A', 'B', 'C', { label: 'D', recommended: true }, 'E'] }));
+    assert.deepEqual(r.kind === 'ok' && r.question.options.map((o) => o.label), ['A', 'B', 'D']);
+    const plainFive = parseQuestion(ask({ question: 'Q?', options: ['A', 'B', 'C', 'D', 'E'] }));
+    assert.deepEqual(plainFive.kind === 'ok' && plainFive.question.options.map((o) => o.label), ['A', 'B', 'C']);
+  });
+
   const invalid: [string, unknown, RegExp][] = [
     ['bad json', '{question:', /not valid JSON/],
     ['array body', ['A', 'B'], /JSON object/],
     ['empty question', { question: ' ', options: ['A', 'B'] }, /question/],
-    ['one option', { question: 'Q?', options: ['A'] }, /2 to 6/],
-    ['seven options', { question: 'Q?', options: ['1', '2', '3', '4', '5', '6', '7'] }, /2 to 6/],
+    ['one option', { question: 'Q?', options: ['A'] }, /2 to 3/],
     ['missing label', { question: 'Q?', options: [{ label: 'A' }, { description: 'x' }] }, /option 2 has no label/],
     ['duplicate labels', { question: 'Q?', options: ['Same', 'same'] }, /duplicate/],
   ];
@@ -185,7 +191,7 @@ describe('AgentSession questions e2e', () => {
     const r = await session.prompt('go');
     assert.equal(r.status, 'completed');
     assert.equal(r.question, undefined);
-    assert.match(r.questionError ?? '', /2 to 6/);
+    assert.match(r.questionError ?? '', /2 to 3/);
     assert.equal(r.response.text, 'Pick one: A or B?');
   });
 });

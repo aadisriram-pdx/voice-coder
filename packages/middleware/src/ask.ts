@@ -52,6 +52,8 @@ export interface AskSnapshot {
   phase: AskPhase;
   /** Option being read or last read; -1 before the first. */
   current: number;
+  /** Option read before `current` in this pass; -1 if none. */
+  previous: number;
   /** Bookmarked option indexes, ascending. */
   bookmarks: number[];
 }
@@ -112,6 +114,7 @@ export class AskFlow {
   #script: Step[] = [];
   #cursor = 0;
   #current = -1;
+  #previous = -1;
   #bookmarks = new Set<number>();
 
   constructor(question: AskQuestion, opts: { gapMs?: number } = {}) {
@@ -125,15 +128,13 @@ export class AskFlow {
   }
 
   snapshot(): AskSnapshot {
-    return { phase: this.#phase, current: this.#current, bookmarks: this.#marks() };
+    return { phase: this.#phase, current: this.#current, previous: this.#previous, bookmarks: this.#marks() };
   }
 
+  /** Only the label is read (the description stays on screen). */
   optionText(i: number): string {
     const o = this.question.options[i]!;
-    const parts = [`Option ${num(i)}: ${sentence(o.label)}`];
-    if (o.recommended) parts.push('Recommended.');
-    if (o.description?.trim()) parts.push(sentence(o.description));
-    return parts.join(' ');
+    return `Option ${num(i)}: ${sentence(o.label)}${o.recommended ? ' Recommended.' : ''}`;
   }
 
   /** The next thing to play. Returns wait when nothing is left until the user speaks. */
@@ -144,7 +145,10 @@ export class AskFlow {
       else return { kind: 'wait' };
     }
     const step = this.#script[this.#cursor++]!;
-    if (step.option !== undefined) this.#current = step.option;
+    if (step.option !== undefined) {
+      this.#previous = this.#current;
+      this.#current = step.option;
+    }
     if (step.cue.kind === 'wait') {
       this.#phase = 'choosing';
       this.#cursor--; // stay parked on wait
@@ -234,12 +238,14 @@ export class AskFlow {
     for (let i = 0; i < n; i++) steps.push(this.#gapStep(), { cue: { kind: 'say', text: this.optionText(i) }, option: i });
     steps.push(this.#gapStep());
     this.#current = -1;
+    this.#previous = -1;
     this.#run(steps, 'reading');
   }
 
   #review() {
     const marks = this.#marks();
     const steps: Step[] = [];
+    this.#previous = -1;
     if (marks.length === 0) {
       steps.push(this.#say('No options were bookmarked. Say repeat to hear them again, or a number.'));
     } else {

@@ -5,10 +5,12 @@
  *   step()   each further "recap": one turn further back, summarised alone
  *   end()    "done": leave recap mode
  *
- * Every call returns text immediately. Text comes from a cache filled in the
- * background by an optional summarizer (Haiku on the server); until a summary
- * is ready — or if the summarizer fails — a deterministic version built from
- * the turns' own voice replies is used. Prefetching:
+ * The window recap is one connected summary (where things stand, what got
+ * done), never a turn-by-turn list. Text comes from a cache filled in the
+ * background by an optional summarizer (a model on the server); start() /
+ * step() return at once (deterministic text until a summary is ready), and
+ * startWhenReady() / stepWhenReady() wait a bounded time for an in-flight
+ * summary first. Prefetching:
  *   - every recorded turn prefetches the window recap,
  *   - start() / step() prefetch the NEXT step back,
  * so the next request is normally already cached.
@@ -43,7 +45,7 @@ export const WINDOW = 3;
 export class RecapBook {
   readonly #turns: TurnRecord[] = [];
   readonly #cache = new Map<string, string>();
-  readonly #inflight = new Set<string>();
+  readonly #inflight = new Map<string, Promise<void>>();
   readonly #summarize: RecapSummarizer | null;
   readonly #maxSteps: number;
   /** null = not in recap mode; 0 = window shown; k = k turns before the window shown. */
@@ -76,6 +78,25 @@ export class RecapBook {
     const res = this.#resolve(this.#windowRequest());
     this.#prefetch(this.#stepRequest(1));
     return res;
+  }
+
+  /** Like start(), but waits up to `waitMs` for a summary that is being written. */
+  async startWhenReady(waitMs: number): Promise<RecapResult> {
+    this.#depth = 0;
+    await this.#await(this.#windowRequest(), waitMs);
+    return this.start();
+  }
+
+  /** Like step(), but waits up to `waitMs` for a summary that is being written. */
+  async stepWhenReady(waitMs: number): Promise<RecapResult> {
+    await this.#await(this.#stepRequest((this.#depth ?? 0) + 1), waitMs);
+    return this.step();
+  }
+
+  /** True if this recap would have to wait for its summary (one is being written right now). */
+  pending(kind: 'start' | 'step'): boolean {
+    const req = kind === 'start' ? this.#windowRequest() : this.#stepRequest((this.#depth ?? 0) + 1);
+    return !!req && !this.#cache.has(key(req)) && this.#inflight.has(key(req));
   }
 
   step(): RecapResult {
@@ -122,12 +143,21 @@ export class RecapBook {
     return cached ? { text: cached, source: 'model' } : { text: deterministicRecap(req), source: 'deterministic' };
   }
 
+  async #await(req: RecapRequest | null, waitMs: number) {
+    if (!req || waitMs <= 0) return;
+    this.#prefetch(req);
+    const p = this.#inflight.get(key(req));
+    if (!p) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([p, new Promise<void>((r) => (timer = setTimeout(r, waitMs)))]);
+    clearTimeout(timer);
+  }
+
   #prefetch(req: RecapRequest | null) {
     if (!req || !this.#summarize) return;
     const k = key(req);
     if (this.#cache.has(k) || this.#inflight.has(k)) return;
-    this.#inflight.add(k);
-    this.#summarize(req)
+    const p = this.#summarize(req)
       .then((text) => {
         const t = text.trim();
         if (t) this.#cache.set(k, t);
@@ -136,6 +166,7 @@ export class RecapBook {
         /* the deterministic text stands in */
       })
       .finally(() => this.#inflight.delete(k));
+    this.#inflight.set(k, p);
   }
 }
 
@@ -143,15 +174,16 @@ function key(req: RecapRequest): string {
   return req.kind === 'window' ? `w:${req.turns.map((t) => t.turnId).join(',')}` : `t:${req.turn.turnId}`;
 }
 
-/** Deterministic recap text from the turns' own words. ≤ 4 sentences for a window. */
+/**
+ * Deterministic recap from the turns' own words. The window is one summary,
+ * not a list: what we've been working on, then where it stands now.
+ */
 export function deterministicRecap(req: RecapRequest): string {
   if (req.kind === 'window') {
-    const lines = req.turns.map((t, i) => {
-      const lead = i === 0 ? 'You asked me to' : i === req.turns.length - 1 ? 'Last, you asked me to' : 'Then you asked me to';
-      return `${lead} ${gist(t.prompt)}, and ${lowerFirst(outcome(t))}`;
-    });
-    const intro = req.turns.length === 1 ? 'Here is the last turn.' : `Here are the last ${req.turns.length} turns.`;
-    return [intro, ...lines].join(' ');
+    const topics = [...new Set(req.turns.map((t) => gist(t.prompt, 6)))];
+    const last = req.turns.at(-1)!;
+    const worked = topics.length === 1 ? topics[0] : `${topics.slice(0, -1).join(', ')} and ${topics.at(-1)}`;
+    return `Recently you asked me to ${worked}. Where it stands: ${lowerFirst(outcome(last))}`;
   }
   const t = req.turn;
   const body = sentences(t.voice).slice(0, 2).join(' ') || outcome(t);

@@ -45,7 +45,7 @@ Asking the user: ask_user is the default way to ask anything. The user is usuall
 ]}
 </ask_user>
 
-- The body is JSON only. Labels are a few plain words each, distinct, no code or paths.
+- The body is JSON only. At most ${MAX_OPTIONS} options. Labels are a few plain words each, distinct, no code or paths. Only the label is read aloud (the description is shown on screen), so each label must make sense on its own.
 - Mark at most one option "recommended": true, and only if you would actually pick it.
 - The app reads the question and options aloud itself. In that case your voice_response gives only the outcome so far and must not repeat the question or the options.
 - One decision per question. Never combine two decisions ("which data source, and which platform?"). Ask the most important one now; ask the next one after the answer arrives.

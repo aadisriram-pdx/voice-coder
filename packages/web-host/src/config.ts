@@ -31,7 +31,8 @@ export class ConfigError extends Error {
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 export const DEFAULT_WEB_DIST = resolve(HERE, '../../web/dist');
-export const DEFAULT_RECAP_MODEL = 'claude-haiku-5-5';
+export const DEFAULT_RECAP_MODEL = 'claude-sonnet-5-5';
+export const DEFAULT_RECAP_EFFORT: AnthropicEffort = 'medium';
 export const MIN_TOKEN_LENGTH = 4;
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { settingsPath?: string } = {}): WebHostConfig {
@@ -40,7 +41,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { setting
   if (accessToken.length < MIN_TOKEN_LENGTH) problems.push(`APP_ACCESS_TOKEN must be set to at least ${MIN_TOKEN_LENGTH} characters (same value as the agent server).`);
   const agentUrl = (env.AGENT_URL?.trim() || 'ws://localhost:8788').replace(/\/+$/, '');
   if (!/^wss?:\/\//.test(agentUrl)) problems.push('AGENT_URL must be a ws:// or wss:// URL of the agent server.');
-  const recapEffort = env.RECAP_EFFORT?.trim() || null;
+  const recapEffort = env.RECAP_EFFORT?.trim() || DEFAULT_RECAP_EFFORT;
   if (recapEffort && !isAnthropicEffort(recapEffort)) problems.push(`RECAP_EFFORT must be one of low, medium, high, xhigh, max (got "${recapEffort}").`);
   if (problems.length) throw new ConfigError(problems);
   const settings = opts.settingsPath ? { settingsPath: opts.settingsPath } : {};
