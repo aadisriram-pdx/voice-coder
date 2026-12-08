@@ -1,6 +1,6 @@
 /**
  * Live Deepgram suite. Skipped unless run via `npm run test:live` (VC_LIVE=1)
- * and a key resolves (DEEPGRAM_API_KEY env | ~/.claude/settings.json env.DEEPGRAM_API_KEY).
+ * and a key resolves (DEEPGRAM_API_KEY or DEEPGRAM_KEY, env first, then ~/.claude/settings.json env).
  *
  * No audio fixtures: TTS generates the speech, STT must recover it. Tests run
  * in order and share the generated audio. Cost: ~100 TTS characters and well
@@ -17,7 +17,7 @@ import { chunks, norm, parseWav, silence, sleep } from './harness/audio.ts';
 
 const live = process.env.VC_LIVE === '1';
 const resolved = live ? resolveDeepgramKey() : null;
-const SKIP = (!live && 'run via npm run test:live') || (!resolved && 'no Deepgram key configured');
+const SKIP = (!live && 'run via npm run test:live') || (!resolved && 'no Deepgram key configured (DEEPGRAM_API_KEY or DEEPGRAM_KEY in env or ~/.claude/settings.json env)');
 
 const SENTENCE = 'Run the unit tests for the parser and tell me what failed.';
 const RATE = 16000;
@@ -44,7 +44,7 @@ describe('deepgram live', { skip: SKIP }, () => {
   let pcm: Uint8Array;
 
   before(() => {
-    console.log(`  key source: ${resolved?.source}`); // source only, never the key
+    console.log(`  key source: ${resolved?.source} (${resolved?.name})`); // source only, never the key
     dg = createDeepgramClient({ auth: { kind: 'key', key: resolved!.key } });
   });
 

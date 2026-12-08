@@ -2,9 +2,9 @@
  * Deepgram API key resolution. Same shape as the coding agent's resolver,
  * kept package-local so the two packages stay independent.
  *
- * Order:
- *   1. env DEEPGRAM_API_KEY                               (Railway service variable)
- *   2. ~/.claude/settings.json → env.DEEPGRAM_API_KEY     (local dev)
+ * Order (DEEPGRAM_KEY is accepted as an alias of DEEPGRAM_API_KEY):
+ *   1. env DEEPGRAM_API_KEY, then env DEEPGRAM_KEY                   (Railway service variable)
+ *   2. ~/.claude/settings.json → env.DEEPGRAM_API_KEY | DEEPGRAM_KEY  (local dev)
  *
  * Errors never include key material or file contents.
  */
@@ -13,12 +13,17 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 export const DEEPGRAM_KEY_NAME = 'DEEPGRAM_API_KEY';
+/** Canonical name first; aliases after. */
+export const DEEPGRAM_KEY_NAMES = [DEEPGRAM_KEY_NAME, 'DEEPGRAM_KEY'] as const;
 
 export type DeepgramKeySource = 'env' | 'claude-settings';
+export type DeepgramKeyName = (typeof DEEPGRAM_KEY_NAMES)[number];
 
 export interface ResolvedDeepgramKey {
   key: string;
   source: DeepgramKeySource;
+  /** Which variable name matched. */
+  name: DeepgramKeyName;
 }
 
 export interface ResolveDeepgramKeyOptions {
@@ -41,7 +46,15 @@ export const defaultSettingsPath = (): string => join(homedir(), '.claude', 'set
 const nonEmpty = (v: unknown): string | undefined =>
   typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined;
 
-function readSettingsKey(path: string): string | undefined {
+const firstKey = (env: Readonly<Record<string, unknown>>): { key: string; name: DeepgramKeyName } | undefined => {
+  for (const name of DEEPGRAM_KEY_NAMES) {
+    const key = nonEmpty(env[name]);
+    if (key) return { key, name };
+  }
+  return undefined;
+};
+
+function readSettingsKey(path: string): { key: string; name: DeepgramKeyName } | undefined {
   let raw: string;
   try {
     raw = readFileSync(path, 'utf8');
@@ -57,15 +70,15 @@ function readSettingsKey(path: string): string | undefined {
   }
   const env = (parsed as { env?: unknown } | null)?.env;
   if (typeof env !== 'object' || env === null) return undefined;
-  return nonEmpty((env as Record<string, unknown>)[DEEPGRAM_KEY_NAME]);
+  return firstKey(env as Record<string, unknown>);
 }
 
 /** Null when no key is configured. Throws DeepgramSettingsError if the settings file exists but is unreadable or malformed. */
 export function resolveDeepgramKey(options: ResolveDeepgramKeyOptions = {}): ResolvedDeepgramKey | null {
-  const fromEnv = nonEmpty((options.env ?? process.env)[DEEPGRAM_KEY_NAME]);
-  if (fromEnv) return { key: fromEnv, source: 'env' };
+  const fromEnv = firstKey(options.env ?? process.env);
+  if (fromEnv) return { ...fromEnv, source: 'env' };
   const fromSettings = readSettingsKey(options.settingsPath ?? defaultSettingsPath());
-  if (fromSettings) return { key: fromSettings, source: 'claude-settings' };
+  if (fromSettings) return { ...fromSettings, source: 'claude-settings' };
   return null;
 }
 
@@ -73,6 +86,6 @@ export function requireDeepgramKey(options: ResolveDeepgramKeyOptions = {}): Res
   const resolved = resolveDeepgramKey(options);
   if (resolved) return resolved;
   throw new DeepgramKeyNotFoundError(
-    `No Deepgram API key. Set ${DEEPGRAM_KEY_NAME} or add env.${DEEPGRAM_KEY_NAME} to ${options.settingsPath ?? defaultSettingsPath()}.`,
+    `No Deepgram API key. Set ${DEEPGRAM_KEY_NAMES.join(' or ')}, or add env.${DEEPGRAM_KEY_NAME} to ${options.settingsPath ?? defaultSettingsPath()}.`,
   );
 }

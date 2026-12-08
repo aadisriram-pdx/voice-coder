@@ -45,6 +45,8 @@ export {
   DeepgramKeyNotFoundError,
   DeepgramSettingsError,
   DEEPGRAM_KEY_NAME,
+  DEEPGRAM_KEY_NAMES,
+  type DeepgramKeyName,
   type DeepgramKeySource,
   type ResolvedDeepgramKey,
   type ResolveDeepgramKeyOptions,

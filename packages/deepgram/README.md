@@ -25,7 +25,7 @@ await s.close();       // CloseStream → finals + Metadata → close
 - Node's WebSocket fires `error` but not `close` on a rejected handshake, so the client ends the stream itself (code 1006).
 
 ## Key
-`DEEPGRAM_API_KEY` env → `env.DEEPGRAM_API_KEY` in `~/.claude/settings.json`. Server-side only. The browser gets `grantToken()` JWTs.
+`DEEPGRAM_API_KEY` (alias `DEEPGRAM_KEY`): env first, then `env` in `~/.claude/settings.json`. Server-side only. The browser gets `grantToken()` JWTs.
 
 ## Tests
 - `npm test` runs 26 offline tests against a local fake Deepgram. The fake is an HTTP server plus a minimal RFC 6455 WebSocket server, so the handshake, subprotocol auth, binary frames and close codes are all real.

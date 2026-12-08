@@ -13,7 +13,7 @@ No hardcoded secrets, dynamic port binding (`$PORT` on `0.0.0.0`), no local data
 
 ## API keys
 - Anthropic: `ANT_API_KEY` env → `ANTHROPIC_API_KEY` env → `env.ANT_API_KEY` in `~/.claude/settings.json` (local dev only).
-- Deepgram: `DEEPGRAM_API_KEY` env → `env.DEEPGRAM_API_KEY` in `~/.claude/settings.json` (local dev only).
+- Deepgram: `DEEPGRAM_API_KEY` (alias `DEEPGRAM_KEY`) env → same names under `env` in `~/.claude/settings.json` (local dev only).
 
 On Railway, set `ANT_API_KEY` and `DEEPGRAM_API_KEY` as service variables.
 

@@ -9,6 +9,8 @@ before(async () => {
   ws = await createWorkspace({
     'good.json': JSON.stringify({ env: { ANT_API_KEY: 'other', DEEPGRAM_API_KEY: ` ${FAKE}\n` } }),
     'no-key.json': JSON.stringify({ env: { ANT_API_KEY: 'other' } }),
+    'alias.json': JSON.stringify({ env: { DEEPGRAM_KEY: FAKE } }),
+    'both.json': JSON.stringify({ env: { DEEPGRAM_KEY: 'alias', DEEPGRAM_API_KEY: 'canonical' } }),
     'bad.json': `{"env": {"DEEPGRAM_API_KEY": "${FAKE}"`,
   });
 });
@@ -16,11 +18,17 @@ after(() => ws.cleanup());
 
 describe('resolveDeepgramKey', () => {
   it('env wins over settings and never reads the file', () => {
-    assert.deepEqual(resolveDeepgramKey({ env: { DEEPGRAM_API_KEY: 'e' }, settingsPath: ws.path('bad.json') }), { key: 'e', source: 'env' });
+    assert.deepEqual(resolveDeepgramKey({ env: { DEEPGRAM_API_KEY: 'e' }, settingsPath: ws.path('bad.json') }), { key: 'e', source: 'env', name: 'DEEPGRAM_API_KEY' });
   });
 
   it('falls back to env.DEEPGRAM_API_KEY in settings, trimmed; blank env counts as unset', () => {
-    assert.deepEqual(resolveDeepgramKey({ env: { DEEPGRAM_API_KEY: ' ' }, settingsPath: ws.path('good.json') }), { key: FAKE, source: 'claude-settings' });
+    assert.deepEqual(resolveDeepgramKey({ env: { DEEPGRAM_API_KEY: ' ' }, settingsPath: ws.path('good.json') }), { key: FAKE, source: 'claude-settings', name: 'DEEPGRAM_API_KEY' });
+  });
+
+  it('accepts DEEPGRAM_KEY as an alias in settings and env; canonical name wins when both are set', () => {
+    assert.deepEqual(resolveDeepgramKey({ env: {}, settingsPath: ws.path('alias.json') }), { key: FAKE, source: 'claude-settings', name: 'DEEPGRAM_KEY' });
+    assert.equal(resolveDeepgramKey({ env: {}, settingsPath: ws.path('both.json') })?.key, 'canonical');
+    assert.deepEqual(resolveDeepgramKey({ env: { DEEPGRAM_KEY: 'a' }, settingsPath: ws.path('bad.json') }), { key: 'a', source: 'env', name: 'DEEPGRAM_KEY' });
   });
 
   it('null when the file or the key is missing', () => {
