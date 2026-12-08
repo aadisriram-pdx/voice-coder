@@ -1,0 +1,22 @@
+{
+  "name": "@voice-coder/deepgram",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Thin Deepgram client: TTS, prerecorded STT, live STT with endpointing, temporary tokens. Zero runtime deps; uses global fetch and WebSocket.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "test:live": "VC_LIVE=1 node --test test/live.e2e.test.ts"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.8.0"
+  }
+}
