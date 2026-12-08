@@ -1,7 +1,7 @@
 // Dummy data for the demo: no API calls. Everything the later features need is here.
 window.F1_DATA = {
   "today": "2027-03-01",
-  "favoriteDriverId": "norris",
+  "favoriteDriverId": null,
   "drivers": [
     {
       "id": "norris",

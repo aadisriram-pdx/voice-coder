@@ -18,6 +18,7 @@ export const DEMO_SESSION_PREFIX = 'demo-';
 export const DEMO_SEED_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../demo-seed/f1');
 
 export const DEMO_AGENT_NOTE = `This is a live demo session. The workspace already holds a starter F1 tracker: a static page (index.html, styles.css, app.js) and data.js with dummy data for drivers and their career stats, the season calendar, the last race, the next race and news. Build on it:
+- First turn: no driver is chosen yet (favoriteDriverId is null). Before building anything, ask the user which driver to follow with ask_user: three drivers from data.js, one recommended. Do not pick a driver yourself and do not ask in the voice response. Build only after the answer.
 - Keep it a static page. No npm install, no frameworks, no build step, no servers, no tests.
 - Use the dummy data in data.js; never call real APIs.
 - Make small, direct edits; read only the files you need.
