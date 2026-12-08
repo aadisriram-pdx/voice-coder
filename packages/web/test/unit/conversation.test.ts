@@ -50,7 +50,7 @@ test('activity tracks the running tool in plain words', async () => {
   });
   const p = gw.prompt('run the tests');
   await nextEvent(gw, 'tool_start');
-  assert.equal(state.activity, 'Running npm test -w @voice-coder/coding-agent');
+  assert.equal(state.activity, 'Running the tests', 'commands are described, never shown');
   await p;
 });
 
@@ -67,7 +67,8 @@ test('steer goes queued -> applied and skipped tools are marked', async () => {
 test('describeTool', () => {
   assert.equal(describeTool('read', { path: 'a.ts' }), 'Reading a.ts');
   assert.equal(describeTool('edit', {}), 'Editing a file');
-  assert.equal(describeTool('bash', { command: 'x'.repeat(60) }).length, 'Running '.length + 48);
+  assert.equal(describeTool('bash', { command: 'python3 --version; node --version' }), 'Running a command');
+  assert.equal(describeTool('bash', { command: 'npm install express' }), 'Installing dependencies');
   assert.equal(describeTool('grep', {}), 'Using grep');
 });
 

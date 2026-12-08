@@ -168,7 +168,7 @@ const TOOL_VERB: Record<string, string> = { read: 'Read', write: 'Wrote', edit: 
 function ToolRow({ item }: { item: Extract<TranscriptItem, { kind: 'tool' }> }) {
   const [open, setOpen] = useState(false);
   const args = (item.args ?? {}) as Record<string, unknown>;
-  const detail = typeof args.command === 'string' ? args.command : typeof args.path === 'string' ? args.path : describeTool(item.name, item.args);
+  const detail = typeof args.path === 'string' ? args.path : describeTool(item.name, item.args); // commands are never shown
   const label = item.status === 'skipped' ? 'Skipped' : item.status === 'running' ? describeTool(item.name, item.args).split(' ')[0] : TOOL_VERB[item.name] ?? item.name;
   return (
     <div className="tool-row-wrap" data-testid="tool" data-status={item.status} data-name={item.name}>
