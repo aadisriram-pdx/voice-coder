@@ -1,17 +1,20 @@
 /**
- * Live smoke test against the real model. Skipped unless ANTHROPIC_API_KEY is set.
- *   ANTHROPIC_API_KEY=... npm run test:live
+ * Live smoke test against the real model. Skipped unless an API key resolves
+ * (ANT_API_KEY | ANTHROPIC_API_KEY | ~/.claude/settings.json env.ANT_API_KEY).
+ *   npm run test:live
  */
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { resolveApiKey } from '../src/config/api-key.ts';
 import { createAnthropicClient } from '../src/model/anthropic.ts';
 import { AgentSession } from '../src/session.ts';
 import { assertSpeakable, assertValidHistory } from './harness/assertions.ts';
 import { createWorkspace } from './harness/workspace.ts';
 
-const apiKey = process.env.ANTHROPIC_API_KEY;
+const live = process.env.VC_LIVE === '1';
+const apiKey = live ? resolveApiKey()?.key : undefined;
 
-describe('live model', { skip: !apiKey && 'ANTHROPIC_API_KEY not set' }, () => {
+describe('live model', { skip: (!live && 'run via npm run test:live') || (!apiKey && 'no API key configured') }, () => {
   it('fixes a bug with real tools and returns a speakable voice response', { timeout: 180_000 }, async () => {
     const ws = await createWorkspace({
       'package.json': '{"type":"module"}\n',

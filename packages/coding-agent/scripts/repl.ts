@@ -1,18 +1,23 @@
 /**
  * Manual harness: drive the agent from a terminal against a real project.
  *
- *   ANTHROPIC_API_KEY=... node scripts/repl.ts [projectDir]
+ *   node scripts/repl.ts [projectDir]
+ *   Key: ANT_API_KEY | ANTHROPIC_API_KEY | ~/.claude/settings.json env.ANT_API_KEY
  *
  * While idle, a line is a new prompt. While running, a line is a steer;
  * "/abort" aborts the turn; "/quit" exits.
  */
 import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
-import { AgentSession, createAnthropicClient } from '../src/index.ts';
+import { AgentSession, createAnthropicClient, requireApiKey } from '../src/index.ts';
 
-const apiKey = process.env.ANTHROPIC_API_KEY;
-if (!apiKey) {
-  console.error('Set ANTHROPIC_API_KEY');
+let apiKey: string;
+try {
+  const resolved = requireApiKey();
+  apiKey = resolved.key;
+  console.error(`api key: ${resolved.source}`);
+} catch (err) {
+  console.error((err as Error).message);
   process.exit(1);
 }
 const cwd = resolve(process.argv[2] ?? process.cwd());

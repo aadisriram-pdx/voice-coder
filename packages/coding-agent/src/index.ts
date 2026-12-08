@@ -7,3 +7,13 @@ export { defaultTools, readTool, writeTool, editTool, bashTool, defineTool } fro
 export type { AgentTool, ToolContext, ToolResult } from './tools/index.ts';
 export { parseFinalMessage, toSpeakable, heuristicVoice } from './response/dual.ts';
 export { buildSystemPrompt, STEER_PREFIX } from './prompt.ts';
+export {
+  resolveApiKey,
+  requireApiKey,
+  defaultSettingsPath,
+  ApiKeyNotFoundError,
+  ApiKeySettingsError,
+  type ApiKeySource,
+  type ResolvedApiKey,
+  type ResolveApiKeyOptions,
+} from './config/api-key.ts';
