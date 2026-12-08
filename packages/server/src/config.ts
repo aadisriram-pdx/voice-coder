@@ -2,18 +2,22 @@
  * Server configuration, all from the environment (repo rule 1). Locally the
  * start script loads a git-ignored `.env` at the repo root; on Railway the
  * same names are service variables. See `.env.example`.
+ * Keys: Anthropic via the coding agent's resolver, Deepgram via
+ * @voice-coder/deepgram's (DEEPGRAM_API_KEY or DEEPGRAM_KEY) — both fall back
+ * to env.* in ~/.claude/settings.json for local dev.
  */
 
 import { basename, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { resolveApiKey } from '@voice-coder/coding-agent';
+import { resolveDeepgramKey } from '@voice-coder/deepgram';
 
 export interface ServerConfig {
   port: number;
   /** Shared access code. The server runs shell commands, so it never runs open. */
   accessToken: string;
   anthropicApiKey: string;
-  /** Speech endpoints answer 503 without it. */
+  /** Speech endpoints answer 503 without it. Env, then ~/.claude/settings.json. */
   deepgramApiKey: string | null;
   /** Directory the coding agent works in. */
   workspaceDir: string;
@@ -51,7 +55,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, opts: { setting
     port: Number(env.PORT) || 8787,
     accessToken,
     anthropicApiKey: key!.key,
-    deepgramApiKey: env.DEEPGRAM_API_KEY?.trim() || null,
+    deepgramApiKey: resolveDeepgramKey({ env, ...(opts.settingsPath ? { settingsPath: opts.settingsPath } : {}) })?.key ?? null,
     workspaceDir,
     workspaceLabel: env.WORKSPACE_LABEL?.trim() || basename(workspaceDir),
     webDist: env.WEB_DIST?.trim() ? resolve(env.WEB_DIST) : DEFAULT_WEB_DIST,

@@ -37,7 +37,7 @@ app.server.listen(Number(process.env.PORT) || config.port, '0.0.0.0', () => {
   const addr = app.server.address();
   const port = typeof addr === 'object' && addr ? addr.port : config.port;
   console.log(`Voice Coder on http://localhost:${port}  (workspace: ${config.workspaceDir})`);
-  if (!config.deepgramApiKey) console.log('DEEPGRAM_API_KEY is not set: voice falls back to the browser speech API.');
+  console.log(config.deepgramApiKey ? 'Speech: Deepgram' : 'Speech: browser fallback (no DEEPGRAM_API_KEY / DEEPGRAM_KEY in env or ~/.claude/settings.json)');
 });
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => void app.close().then(() => process.exit(0)));
