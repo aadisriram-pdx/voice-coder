@@ -88,20 +88,3 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
   });
 }
 
-/** Stand-in for the recap model: echoes which turns it summarised, with a little markdown to prove it is cleaned. */
-export function fakeRecapModel(): ModelClient & { requests: ModelRequest[] } {
-  const m = {
-    requests: [] as ModelRequest[],
-    async complete(req: ModelRequest): Promise<ModelResponse> {
-      m.requests.push(req);
-      const user = req.messages[0]?.content[0];
-      const body = user && user.type === 'text' ? user.text : '';
-      const asked = [...body.matchAll(/User asked: (.+)/g)].map((x) => x[1]);
-      const text = body.startsWith('Recap these')
-        ? `**Recap:** ${asked.map((a, i) => `Turn ${i + 1} was ${a}.`).join(' ')}`
-        : `Before that, you asked for ${asked[0]}. Say recap to go further back, or done.`;
-      return { content: [{ type: 'text', text }], stopReason: 'end_turn' };
-    },
-  };
-  return m;
-}

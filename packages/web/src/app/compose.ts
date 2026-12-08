@@ -1,8 +1,9 @@
 /**
  * Composition root: picks adapters. Nothing else reads the URL.
  *
- * Default (the real app): WebSocketGateway to this server, Deepgram speech when
- * the server has a key, else the browser's speech API.
+ * Default (the real app): WebSocketGateway to the agent server named by the web
+ * host's config (this device's session id), Deepgram speech in the browser when
+ * the host can mint tokens, else the browser's speech API.
  *
  *   ?gateway=mock  in-browser scripted agent (no server, no access code)
  *   ?speech=fake   scriptable speech for e2e; exposes window.__vc
@@ -14,7 +15,8 @@
  *   ?progress=0    no spoken "Working on…" / progress updates
  */
 
-import type { SessionInfo } from '@voice-coder/server-protocol';
+import type { HostConfig } from '@voice-coder/web-host-api';
+import { deepgramTokens, deviceSessionId } from './access.ts';
 import type { RecapSummarizer } from '@voice-coder/middleware';
 import { AppController, PEEK_STYLES, type Mode, type PeekStyle } from './controller.ts';
 import { MockGateway } from '../gateway/mock-gateway.ts';
@@ -47,7 +49,8 @@ export interface ComposeEnv {
   origin: string;
   /** Required unless ?gateway=mock. */
   accessCode?: string;
-  session?: SessionInfo;
+  /** Web host config (agent URL, helpers). Required unless ?gateway=mock. */
+  host?: HostConfig;
   onUnauthorized?: () => void;
 }
 
@@ -59,10 +62,11 @@ export function composeApp(search: string, env: ComposeEnv): AppController {
   if (usesMockGateway(search)) {
     gateway = new MockGateway(fast ? { stepMs: 150, toolMs: 500, connectMs: 10 } : {});
   } else {
-    if (!env.accessCode) throw new Error('composeApp: access code required for the real gateway');
+    if (!env.accessCode || !env.host) throw new Error('composeApp: access code and host config required for the real gateway');
     gateway = new WebSocketGateway({
-      url: `${env.origin.replace(/^http/, 'ws')}/api/agent`,
+      url: `${env.host.agentUrl}/api/agent`,
       accessToken: env.accessCode,
+      sessionId: deviceSessionId(),
       ...(env.onUnauthorized ? { onUnauthorized: env.onUnauthorized } : {}),
     });
   }
@@ -75,8 +79,8 @@ export function composeApp(search: string, env: ComposeEnv): AppController {
     fakes = { in: new FakeSpeechInput(), out: new FakeSpeechOutput(fast ? 60 : 300) };
     speechIn = fakes.in;
     speechOut = fakes.out;
-  } else if (speech !== 'web' && env.session?.deepgram && env.accessCode) {
-    const opts = { origin: env.origin, accessToken: env.accessCode };
+  } else if (speech !== 'web' && env.host?.deepgram && env.accessCode) {
+    const opts = { token: deepgramTokens(env.origin, env.accessCode) };
     speechIn = new DeepgramSpeechInput(opts);
     speechOut = new DeepgramSpeechOutput(opts);
   } else {
@@ -87,7 +91,7 @@ export function composeApp(search: string, env: ComposeEnv): AppController {
   const initialMode: Mode = params.get('mode') === 'text' ? 'text' : 'voice';
   const code = env.accessCode;
   const recapSummarizer: RecapSummarizer | null =
-    env.session?.recap && code
+    env.host?.recap && code
       ? async (req) => {
           const r = await fetch(`${env.origin}/api/recap`, {
             method: 'POST',

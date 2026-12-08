@@ -28,7 +28,14 @@ import {
   type TurnResult,
 } from './types.ts';
 
-export const WIRE = { PROTOCOL: 'voice-coder.v1', TOKEN_PREFIX: 'token.', CLOSE_UNAUTHORIZED: 4401 } as const;
+export const WIRE = {
+  PROTOCOL: 'voice-coder.v1',
+  TOKEN_PREFIX: 'token.',
+  SESSION_PREFIX: 'session.',
+  CLOSE_UNAUTHORIZED: 4401,
+  CLOSE_BAD_SESSION: 4400,
+  CLOSE_SERVER_FULL: 4429,
+} as const;
 
 export class UnauthorizedError extends Error {
   constructor() {
@@ -44,6 +51,8 @@ export interface WebSocketGatewayOptions {
   /** ws(s)://host/api/agent */
   url: string;
   accessToken: string;
+  /** This device's session id (isolated agent, history and workspace on the server). */
+  sessionId: string;
   WebSocketImpl?: WebSocketCtor;
   /** Reconnect backoff start (ms); doubles to 10 s. 0 disables reconnecting. */
   reconnectMs?: number;
@@ -62,8 +71,8 @@ export function base64url(text: string): string {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-export function authProtocols(token: string): string[] {
-  return [WIRE.PROTOCOL, WIRE.TOKEN_PREFIX + base64url(token)];
+export function authProtocols(token: string, sessionId?: string): string[] {
+  return [WIRE.PROTOCOL, WIRE.TOKEN_PREFIX + base64url(token), ...(sessionId ? [WIRE.SESSION_PREFIX + sessionId] : [])];
 }
 
 export class WebSocketGateway implements AgentGateway {
@@ -106,7 +115,7 @@ export class WebSocketGateway implements AgentGateway {
     if (this.#connecting) return this.#connecting;
     this.#connecting = new Promise<void>((resolve, reject) => {
       this.#setConnection('connecting');
-      const ws = new this.#opts.WebSocketImpl(this.#opts.url, authProtocols(this.#opts.accessToken));
+      const ws = new this.#opts.WebSocketImpl(this.#opts.url, authProtocols(this.#opts.accessToken, this.#opts.sessionId));
       this.#ws = ws;
       let greeted = false;
       ws.onmessage = (e) => {

@@ -1,5 +1,6 @@
 /**
- * AgentHub: one coding-agent session shared by every connected client.
+ * AgentHub: one coding-agent session and the clients attached to it (one
+ * hub per session id; see SessionRegistry).
  * Translates protocol messages to session calls and fans events out. No
  * sockets here — the server hands it a `send` per client — so it is testable
  * with plain callbacks.
@@ -52,9 +53,16 @@ export class AgentHub {
   }
 
   /** Registers a client and greets it. Returns the detach function. */
-  attach(send: Send): () => void {
+  attach(send: Send, who: { sessionId: string; resumed: boolean } = { sessionId: 'local', resumed: false }): () => void {
     this.#clients.add(send);
-    safeSend(send, { type: 'hello', protocol: PROTOCOL, workspaceLabel: this.#label, sessionState: this.#session.state });
+    safeSend(send, {
+      type: 'hello',
+      protocol: PROTOCOL,
+      sessionId: who.sessionId,
+      resumed: who.resumed,
+      workspaceLabel: this.#label,
+      sessionState: this.#session.state,
+    });
     return () => this.#clients.delete(send);
   }
 

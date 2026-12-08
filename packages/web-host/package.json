@@ -1,9 +1,9 @@
 {
-  "name": "@voice-coder/server",
+  "name": "@voice-coder/web-host",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Voice Coder app server: serves the web app, runs the coding agent and middleware in-process, exposes the agent over a WebSocket gateway, and proxies Deepgram speech.",
+  "description": "Front-end service: serves the web app and the client middleware's helpers (short-lived Deepgram tokens, fast-model recap summaries). No agent, no audio.",
   "exports": {
     ".": "./src/index.ts"
   },
@@ -18,12 +18,10 @@
   "dependencies": {
     "@voice-coder/coding-agent": "0.1.0",
     "@voice-coder/deepgram": "0.1.0",
-    "@voice-coder/middleware": "0.1.0",
-    "ws": "^8.18.0"
+    "@voice-coder/middleware": "0.1.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
-    "@types/ws": "^8.5.12",
     "typescript": "^5.8.0"
   }
 }

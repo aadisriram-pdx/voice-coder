@@ -1,8 +1,8 @@
 /**
- * The real app path in a browser: built web app served by the real server,
- * WebSocketGateway, a real AgentSession running real tools in a temp
- * workspace. Only the model (scripted) and speech (window.__vc fakes) are
- * stand-ins. One shared agent session, so these run in order.
+ * The real app path in a browser: built web app served by the web host, a
+ * WebSocketGateway to the agent server, real AgentSessions running real tools
+ * in per-session workspaces, the client middleware (recap). Only the model
+ * (scripted) and speech (window.__vc fakes) are stand-ins.
  */
 import { expect, test, type Page } from '@playwright/test';
 
@@ -46,7 +46,7 @@ test('?code= in the link unlocks once and is removed from the address bar', asyn
 });
 
 test('voice: the real agent asks a question, answered by saying "two"', async ({ page }) => {
-  await unlock(page);
+  await unlock(page, '?speech=fake&progress=0');
   await say(page, 'the checkout tests are flaky');
   const view = page.getByTestId('voice-view');
   await expect(view).toHaveAttribute('data-phase', 'working');
@@ -59,6 +59,26 @@ test('voice: the real agent asks a question, answered by saying "two"', async ({
   await expect(view).toHaveAttribute('data-phase', 'speaking', { timeout: 10_000 });
   const spoken = await page.evaluate(() => window.__vc!.speechOut.spoken);
   expect(spoken.at(-1)).toBe('Okay, going with Retry the confirm click.');
+});
+
+test('recap is answered on the client, instantly, from this session only', async ({ page, browser }) => {
+  await unlock(page, '?speech=fake&mode=text&progress=0');
+  const input = page.getByTestId('composer-input');
+  await input.fill('remember the release notes');
+  await input.press('Enter');
+  await expect(page.getByTestId('msg-reply').last()).toContainText('Saved your note', { timeout: 10_000 });
+  await input.fill('recap');
+  await input.press('Enter');
+  await expect(page.getByTestId('note').last()).toContainText('You asked me to remember the release notes');
+
+  // A second person (fresh browser profile = new session id) has their own history.
+  const other = await browser.newContext();
+  const p2 = await other.newPage();
+  await unlock(p2, '?speech=fake&mode=text&progress=0');
+  await p2.getByTestId('composer-input').fill('recap');
+  await p2.getByTestId('composer-input').press('Enter');
+  await expect(p2.getByTestId('note').last()).toHaveText(/Nothing to recap yet/);
+  await other.close();
 });
 
 test('text: a typed prompt runs real tools and renders the full reply', async ({ page }) => {

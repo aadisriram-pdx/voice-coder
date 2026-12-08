@@ -23,9 +23,9 @@ export default defineConfig({
       env: { PORT: '4173' },
       timeout: 60_000,
     },
-    // The real app server (real agent session + tools, fake model) serving the same build (real-server.spec.ts).
+    // The real stack: agent server (real sessions + tools, fake model) + web host serving the same build (real-server.spec.ts).
     {
-      command: 'node ../server/test/fixtures/fake-app.ts',
+      command: 'node test/e2e/fixtures/real-stack.ts',
       url: 'http://localhost:4180/healthz',
       reuseExistingServer: !process.env.CI,
       env: { PORT: '4180' },

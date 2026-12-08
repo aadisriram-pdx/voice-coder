@@ -11,7 +11,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { capVoice, toSpeakable, type ModelClient } from '@voice-coder/coding-agent';
 import type { RecapRequest, TurnRecord } from '@voice-coder/middleware';
-import { json } from './deepgram.ts';
+import { json, readBody } from './http.ts';
 
 export type RecapSummarizerFn = (req: RecapRequest, signal?: AbortSignal) => Promise<string>;
 
@@ -83,18 +83,3 @@ function clip(s: string): string {
   return s.length > MAX_TURN_CHARS ? `${s.slice(0, MAX_TURN_CHARS)}…` : s;
 }
 
-function readBody(req: IncomingMessage, limit: number): Promise<string> {
-  return new Promise((resolve, reject) => {
-    let size = 0;
-    const chunks: Buffer[] = [];
-    req.on('data', (c: Buffer) => {
-      size += c.length;
-      if (size > limit) {
-        reject(new Error('too large'));
-        req.destroy();
-      } else chunks.push(c);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
-    req.on('error', reject);
-  });
-}

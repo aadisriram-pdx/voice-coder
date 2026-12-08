@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { SessionInfo } from '@voice-coder/server-protocol';
+import type { HostConfig } from '@voice-coder/web-host-api';
 import { accessCodeStore, checkAccess, takeCodeFromUrl } from '../app/access.ts';
 import { composeApp, usesMockGateway } from '../app/compose.ts';
 import type { AppController } from '../app/controller.ts';
@@ -10,7 +10,7 @@ import { PhoneFrame } from './PhoneFrame.tsx';
 type Phase =
   | { kind: 'checking' }
   | { kind: 'locked'; error: string | null }
-  | { kind: 'ready'; code?: string; session?: SessionInfo };
+  | { kind: 'ready'; code?: string; host?: HostConfig };
 
 /**
  * Gate in front of the app: verifies the stored access code with the server
@@ -29,7 +29,7 @@ export function Root() {
     const r = await checkAccess(origin, code);
     if (r.ok) {
       accessCodeStore.set(code);
-      setPhase({ kind: 'ready', code, session: r.info });
+      setPhase({ kind: 'ready', code, host: r.info });
     } else if (r.reason === 'unauthorized') {
       accessCodeStore.clear();
       setPhase({ kind: 'locked', error: 'That access code was not accepted.' });
@@ -49,7 +49,7 @@ export function Root() {
         search={search}
         origin={origin}
         {...(phase.code ? { code: phase.code } : {})}
-        {...(phase.session ? { session: phase.session } : {})}
+        {...(phase.host ? { host: phase.host } : {})}
         onUnauthorized={() => {
           accessCodeStore.clear();
           setPhase({ kind: 'locked', error: 'The access code is no longer valid.' });
@@ -69,11 +69,11 @@ export function Root() {
 /** One controller per verified code for the page's lifetime (StrictMode renders twice in dev). */
 const controllers = new Map<string, AppController>();
 
-function Ready({ search, origin, code, session, onUnauthorized }: { search: string; origin: string; code?: string; session?: SessionInfo; onUnauthorized: () => void }) {
+function Ready({ search, origin, code, host, onUnauthorized }: { search: string; origin: string; code?: string; host?: HostConfig; onUnauthorized: () => void }) {
   const key = code ?? 'mock';
   let controller = controllers.get(key);
   if (!controller) {
-    controller = composeApp(search, { origin, ...(code ? { accessCode: code } : {}), ...(session ? { session } : {}), onUnauthorized });
+    controller = composeApp(search, { origin, ...(code ? { accessCode: code } : {}), ...(host ? { host } : {}), onUnauthorized });
     controllers.set(key, controller);
     void controller.start().catch(() => {
       /* connection state is shown in the UI; the gateway retries */
@@ -98,7 +98,7 @@ function AccessGate({ phase, onSubmit }: { phase: Exclude<Phase, { kind: 'ready'
         <Icon name="ph-waveform" />
       </div>
       <h2>Voice Coder</h2>
-      <p className="gate-copy">Enter the access code for this server. It's the APP_ACCESS_TOKEN you set when starting it.</p>
+      <p className="gate-copy">Enter the access code for this server. It's the APP_ACCESS_TOKEN set on the servers.</p>
       <div className="field">
         <label htmlFor="access-code">Access code</label>
         <input
