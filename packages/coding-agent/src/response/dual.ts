@@ -19,6 +19,8 @@ export interface ParsedFinal {
   voice: string | null;
 }
 
+import { stripAskSections } from './question.ts';
+
 const TEXT_TAG = 'text_response';
 const VOICE_TAG = 'voice_response';
 
@@ -41,7 +43,8 @@ function removeSection(raw: string, tag: string): string {
 
 export function parseFinalMessage(raw: string): ParsedFinal {
   const tagged = extract(raw, TEXT_TAG);
-  const text = tagged ?? removeSection(raw, VOICE_TAG).trim();
+  // <ask_user> is a separate channel (see question.ts); it never leaks into text or voice.
+  const text = stripAskSections(tagged ?? removeSection(raw, VOICE_TAG)).trim();
   const voiceRaw = extract(raw, VOICE_TAG);
   const voice = voiceRaw === null ? null : toSpeakable(voiceRaw);
   return { text, voice: voice && voice.length > 0 ? voice : null };
@@ -49,7 +52,7 @@ export function parseFinalMessage(raw: string): ParsedFinal {
 
 /** Strip everything a TTS engine shouldn't read aloud. Idempotent. */
 export function toSpeakable(input: string): string {
-  let s = input;
+  let s = stripAskSections(input);
   s = s.replace(/```[\s\S]*?(```|$)/g, ' '); // fenced code (incl. unterminated)
   s = s.replace(/<\/?(text_response|voice_response)>/g, ' ');
   s = s.replace(/!\[[^\]]*\]\([^)]*\)/g, ' '); // images

@@ -13,13 +13,19 @@
  *                     turn resolves with status "aborted".
  *     prompt()     -> rejects (AgentBusyError). Use steer() instead.
  *
+ * Construction: `initialMessages` seeds the history (e.g. from a checkpoint);
+ * it is validated (InvalidHistoryError) and deep-copied. messagesSnapshot()
+ * returns a deep copy safe to store.
+ *
  * Every turn resolves (never rejects after start) with a TurnResult carrying a
  * DualResponse, so the caller always has something to show and to speak.
  */
 
 import type { DualResponse } from './response/dual.ts';
+import type { AgentQuestion } from './response/question.ts';
 
 export type { DualResponse } from './response/dual.ts';
+export type { AgentQuestion, QuestionOption, QuestionAnswer } from './response/question.ts';
 
 export type SessionState = 'idle' | 'running';
 
@@ -31,6 +37,14 @@ export interface TurnResult {
   response: DualResponse;
   /** Where the voice text came from — useful for telemetry and tests. */
   voiceSource: 'model' | 'rewrite' | 'heuristic' | 'canned';
+  /**
+   * Set when the turn ended by asking the user to pick from discrete options
+   * (status "completed" only). Answer with prompt(formatAnswer(question, answer)).
+   * response.voice is the lead-in only; it never repeats the question or options.
+   */
+  question?: AgentQuestion;
+  /** Set when the model sent an <ask_user> that failed validation (question is then absent). */
+  questionError?: string;
   /** Set when status === "error". */
   error?: string;
   /** Model calls made during the turn. */
