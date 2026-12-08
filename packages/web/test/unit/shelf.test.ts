@@ -26,22 +26,22 @@ async function setup(opts: { wordMs?: number; toolMs?: number; store?: ShelfStor
   return { c, gateway, speechIn, speechOut };
 }
 
-test('"… shelve this" saves the thought, says "Shelved.", and never reaches the agent or the transcript', async () => {
+test('"… stash this" saves the thought, says "Stashed.", and never reaches the agent or the transcript', async () => {
   const store = memoryStore();
   const { c, gateway, speechOut } = await setup({ store });
   const rec = record(gateway);
-  assert.equal(c.submit('Add retry logic to the payment flow. Shelve this.', 'voice'), 'command');
+  assert.equal(c.submit('Add retry logic to the payment flow. Stash this.', 'voice'), 'command');
   assert.deepEqual(c.getState().shelf.map((i) => i.text), ['Add retry logic to the payment flow']);
   assert.deepEqual(store.saved.at(-1)!.map((i) => i.text), ['Add retry logic to the payment flow']);
-  await waitFor(() => speechOut.spoken.includes('Shelved.'));
+  await waitFor(() => speechOut.spoken.includes('Stashed.'));
   assert.equal(rec.events.length, 0, 'nothing went to the agent');
   assert.equal(c.getState().conversation.items.length, 0, 'transcript unchanged');
 
-  c.submit('read my shelf', 'voice');
-  await waitFor(() => speechOut.spoken.at(-1) === 'One item on your shelf. Add retry logic to the payment flow.');
-  c.submit('shelve this', 'voice');
-  await waitFor(() => speechOut.spoken.at(-1) === 'Say the thought first, then shelve this.');
-  c.submit('clear my shelf', 'voice');
+  c.submit('read my stash', 'voice');
+  await waitFor(() => speechOut.spoken.at(-1) === 'One item in your stash. Add retry logic to the payment flow.');
+  c.submit('stash this', 'voice');
+  await waitFor(() => speechOut.spoken.at(-1) === 'Say the thought first, then stash this.');
+  c.submit('clear my stash', 'voice');
   assert.deepEqual(c.getState().shelf, []);
   c.dispose();
 });
@@ -50,7 +50,7 @@ test('mid-turn a shelved thought does not steer the agent', async () => {
   const { c, gateway } = await setup({ toolMs: 40 });
   c.submit('fix the bash env leak', 'text');
   await nextEvent(gateway, 'tool_start');
-  assert.equal(c.submit('we should also audit the logs, shelve that', 'voice'), 'command');
+  assert.equal(c.submit('we should also audit the logs, send to stash', 'voice'), 'command');
   await waitFor(() => c.getState().agent === 'idle');
   assert.ok(!c.getState().conversation.items.some((i) => i.kind === 'steer'), 'no steer');
   assert.equal(c.getState().shelf[0]?.text, 'we should also audit the logs');
@@ -58,16 +58,16 @@ test('mid-turn a shelved thought does not steer the agent', async () => {
   c.dispose();
 });
 
-test('shelved over a reply: the reply carries on, "Shelved." follows it', async () => {
+test('stashed over a reply: the reply carries on, "Stashed." follows it', async () => {
   const { c, speechIn, speechOut } = await setup({ wordMs: 15 });
   c.submit('run the tests', 'text');
   await waitFor(() => voicePhase(c.getState()) === 'speaking' && c.getState().mic === 'armed');
-  speechIn.say('rename the auth module shelve this'); // barge-in
+  speechIn.say('rename the auth module stash this'); // barge-in
   assert.equal(voicePhase(c.getState()), 'listening');
   speechIn.stop();
   assert.equal(c.getState().shelf[0]?.text, 'rename the auth module');
   assert.equal(voicePhase(c.getState()), 'speaking', 'reply resumed');
-  await waitFor(() => speechOut.spoken.at(-1) === 'Shelved.', 4000);
+  await waitFor(() => speechOut.spoken.at(-1) === 'Stashed.', 4000);
   assert.equal(speechOut.spoken.length, 2, 'reply, then the acknowledgement');
   c.dispose();
 });
@@ -76,7 +76,7 @@ test('the shelf survives a reload (store), and a broken store never breaks the a
   const mem = new Map<string, string>();
   const storage = { getItem: (k: string) => mem.get(k) ?? null, setItem: (k: string, v: string) => void mem.set(k, v) };
   const first = await setup({ store: localShelfStore(storage) });
-  first.c.submit('try the websocket ping idea, shelve it', 'text');
+  first.c.submit('try the websocket ping idea, stash it', 'text');
   first.c.dispose();
   assert.match(mem.get(SHELF_KEY)!, /websocket ping/);
   const second = await setup({ store: localShelfStore(storage) });
@@ -88,7 +88,7 @@ test('the shelf survives a reload (store), and a broken store never breaks the a
   const broken = localShelfStore({ getItem: () => '{not json', setItem: () => { throw new Error('quota'); } });
   const third = await setup({ store: broken });
   assert.deepEqual(third.c.getState().shelf, []);
-  assert.equal(third.c.submit('something, shelve this', 'text'), 'command');
+  assert.equal(third.c.submit('something, stash this', 'text'), 'command');
   assert.equal(third.c.getState().shelf.length, 1, 'works in memory');
   third.c.dispose();
 });

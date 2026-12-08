@@ -291,24 +291,24 @@ test('open mic (default): one tap, then talk turn after turn without touching th
   expect(await listening()).toBe(false);
 });
 
-test('shelf: "… shelve this" by voice is kept on the device, listed, and never sent', async ({ page }) => {
+test('stash: "… stash this" / "… send to stash" by voice is kept on the device, listed, and never sent', async ({ page }) => {
   await page.goto(APP);
   await expect(page.getByTestId('shelf-toggle')).toHaveCount(0);
-  await say(page, 'Add retry logic to the payment flow. Shelve this.');
-  await expect(page.getByTestId('notice')).toHaveText('Shelved.');
-  expect(await spoken(page)).toEqual(['Shelved.']);
+  await say(page, 'Add retry logic to the payment flow. Stash this.');
+  await expect(page.getByTestId('notice')).toHaveText('Stashed.');
+  expect(await spoken(page)).toEqual(['Stashed.']);
   await expect(phase(page)).not.toHaveAttribute('data-phase', 'working');
   await page.getByTestId('shelf-toggle').click();
   await expect(page.getByTestId('shelf-item')).toHaveCount(1);
   await expect(page.getByTestId('shelf-item')).toContainText('Add retry logic to the payment flow');
 
   await page.reload();
-  await expect(page.getByTestId('shelf-toggle')).toHaveText(/Shelf · 1/);
+  await expect(page.getByTestId('shelf-toggle')).toHaveText(/Stash · 1/);
   await page.getByTestId('to-text').click();
   await expect(page.locator('[data-testid=msg-user]')).toHaveCount(0);
-  await page.getByTestId('composer-input').fill('rename the auth module, shelve that');
+  await page.getByTestId('composer-input').fill('rename the auth module, send to stash');
   await page.getByTestId('composer-input').press('Enter');
-  await expect(page.getByTestId('shelf-toggle').last()).toHaveText(/Shelf · 2/);
+  await expect(page.getByTestId('shelf-toggle').last()).toHaveText(/Stash · 2/);
   await expect(page.locator('[data-testid=msg-user]')).toHaveCount(0);
 });
 

@@ -1,10 +1,15 @@
 /**
- * Shelf — a per-device scratchpad. Thoughts the user wants to keep for later
- * without sending them to the agent or touching the conversation.
+ * The stash (code name: shelf) — a per-device scratchpad. Thoughts the user
+ * wants to keep for later without sending them to the agent or touching the
+ * conversation.
  *
- *   "<anything>, shelve this"            -> saved; "Shelved."
- *   "read my shelf" / "what's on my shelf" -> the newest items, read aloud
- *   "clear my shelf"                     -> emptied
+ *   "<anything>, stash this" / "… send (this) to (the) stash" /
+ *   "… add (it) to my stash"              -> saved; "Stashed."
+ *   ("… shelve this" still works)
+ *   "read my stash" / "what's in my stash" -> the newest items, read aloud
+ *   "clear my stash"                       -> emptied
+ *
+ * A bare trailing "stash" does not count ("run git stash" is a prompt).
  *
  * Whole-utterance grammar, checked before any other routing (mid-turn too, so
  * a thought never steers the agent by accident). Pure: no storage, no timers —
@@ -21,10 +26,19 @@ export interface ShelfItem {
 
 export type ShelfCommand = { kind: 'shelve'; text: string } | { kind: 'read' } | { kind: 'clear' };
 
-/** Trailing "shelve this" (STT often hears "shelf"). The content is everything before it. */
-const SHELVE = /^(.*?)[\s,.;:!?-]*\b(?:please )?(?:shelve|shelf) (?:this|that|it)(?: for later)?(?: please)?[\s.!?]*$/i;
-const READ = /^(?:read|what'?s on|what is on|list|check) (?:me )?(?:my |the )?shelf(?: please)?[.!?]?$/i;
-const CLEAR = /^(?:clear|empty|wipe) (?:my |the )?shelf(?: please)?[.!?]?$/i;
+/** The trailing phrase that saves a thought. The content is everything before it. */
+const SHELVE = new RegExp(
+  '^(.*?)[\\s,.;:!?-]*\\b(?:please |and |then )?(?:' +
+    [
+      '(?:stash|shelve|shelf) (?:this|that|it)(?: for later)?', // "stash this", legacy "shelve this"
+      '(?:send|put|add|save|move) (?:(?:this|that|it) )?(?:to|in|into|on) (?:the |my )?stash(?: for later)?', // "send to stash"
+    ].join('|') +
+    ')(?: please)?[\\s.!?]*$',
+  'i',
+);
+const PLACE = "(?:stash|shelf)";
+const READ = new RegExp(`^(?:read|what'?s (?:on|in)|what is (?:on|in)|list|check|open) (?:me )?(?:my |the )?${PLACE}(?: please)?[.!?]?$`, 'i');
+const CLEAR = new RegExp(`^(?:clear|empty|wipe) (?:my |the )?${PLACE}(?: please)?[.!?]?$`, 'i');
 
 export function parseShelfCommand(raw: string): ShelfCommand | null {
   const t = raw.trim();
@@ -48,11 +62,11 @@ export function shelve(items: readonly ShelfItem[], item: ShelfItem): ShelfItem[
   return [...items, item].slice(-SHELF_MAX_ITEMS);
 }
 
-/** What "read my shelf" says: count, then the newest few, newest first. */
+/** What "read my stash" says: count, then the newest few, newest first. */
 export function spokenShelf(items: readonly ShelfItem[]): string {
-  if (items.length === 0) return 'Your shelf is empty.';
+  if (items.length === 0) return 'Your stash is empty.';
   const n = items.length;
-  const head = `${cap(NUMBER_WORDS[n - 1] ?? String(n))} item${n === 1 ? '' : 's'} on your shelf${n > SHELF_READ_MAX ? `. The newest ${NUMBER_WORDS[SHELF_READ_MAX - 1]}` : ''}.`;
+  const head = `${cap(NUMBER_WORDS[n - 1] ?? String(n))} item${n === 1 ? '' : 's'} in your stash${n > SHELF_READ_MAX ? `. The newest ${NUMBER_WORDS[SHELF_READ_MAX - 1]}` : ''}.`;
   const newest = items.slice(-SHELF_READ_MAX).reverse();
   return [head, ...newest.map((it) => sentence(cap(it.text)))].join(' ');
 }
