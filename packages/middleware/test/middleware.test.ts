@@ -89,17 +89,17 @@ describe('ProgressLoop', () => {
     assert.equal(p.tick(10_000, true), "Since then I've run the tests.");
   });
 
-  it('a model-written update is requested 2.5 s early and used when ready; a failing writer falls back', async () => {
+  it('a model-written update is requested 4.5 s early and used when ready; a failing writer falls back', async () => {
     const asked: ProgressRequest[] = [];
     const p = new ProgressLoop({ writer: async (req) => (asked.push(req), 'I found the matches list and I am adding a filter for followed players.') });
     p.onPrompt('show only my players', 0);
     p.onEvent({ type: 'tool_start', name: 'read', args: { path: 'src/matches.js' } });
     p.onEvent({ type: 'assistant_text', text: 'Matches are grouped by day in matches.js.' });
-    assert.equal(p.tick(2000, true), null);
+    assert.equal(p.tick(400, true), null);
     assert.equal(asked.length, 0, 'not yet');
-    assert.equal(p.tick(2600, true), null);
+    assert.equal(p.tick(600, true), null);
     assert.equal(asked.length, 1, 'asked ahead of time');
-    assert.deepEqual(asked[0], { prompt: 'show only my players', recent: ['Read matches.js', 'Note: Matches are grouped by day in matches.js.'], said: [], elapsedS: 3 });
+    assert.deepEqual(asked[0], { prompt: 'show only my players', recent: ['Read matches.js', 'Note: Matches are grouped by day in matches.js.'], said: [], elapsedS: 1 });
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(p.tick(5000, true), 'I found the matches list and I am adding a filter for followed players.');
     assert.equal(p.tick(10_000, true), CONTINUING, 'never said twice');
@@ -107,7 +107,7 @@ describe('ProgressLoop', () => {
     const failing = new ProgressLoop({ writer: () => Promise.reject(new Error('502')) });
     failing.onPrompt('x', 0);
     failing.onEvent({ type: 'tool_start', name: 'read', args: { path: 'a.js' } });
-    failing.tick(3000, true);
+    failing.tick(600, true);
     await new Promise((r) => setTimeout(r, 0));
     assert.equal(failing.tick(5000, true), "So far I've read one file.");
   });

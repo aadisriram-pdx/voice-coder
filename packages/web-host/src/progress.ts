@@ -1,6 +1,6 @@
 /**
- * Spoken progress updates while the agent works, written by the fast model
- * (ACK_MODEL, Haiku by default) from the request and what the agent did since
+ * Spoken progress updates while the agent works, written by the client-side
+ * model (CLIENT_MODEL, Sonnet 5.5 at medium effort by default) from the request and what the agent did since
  * the last update. The client asks a little before an update is due and falls
  * back to its built-in summary when this is late or fails.
  *
@@ -27,12 +27,12 @@ export function progressUserMessage(req: ProgressRequest): string {
 
 export function createProgressWriter(model: ModelClient, opts: { timeoutMs?: number } = {}): ProgressWriterFn {
   return async (req, signal) => {
-    const timeout = AbortSignal.timeout(opts.timeoutMs ?? 4000);
+    const timeout = AbortSignal.timeout(opts.timeoutMs ?? 8000);
     const res = await model.complete({
       system: PROGRESS_SYSTEM,
       messages: [{ role: 'user', content: [{ type: 'text', text: progressUserMessage(req) }] }],
       tools: [],
-      maxTokens: 80,
+      maxTokens: 768, // room for medium-effort thinking; the sentence is capped below
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     const text = res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(' ');

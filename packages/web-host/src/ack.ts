@@ -1,6 +1,6 @@
 /**
- * The instant acknowledgement when work starts, written by a fast model
- * (Haiku by default): one short spoken sentence saying we're starting on what
+ * The instant acknowledgement when work starts, written by the client-side
+ * model (CLIENT_MODEL, Sonnet 5.5 at medium effort by default): one short spoken sentence saying we're starting on what
  * the user asked, in our words — "On it, starting your weather app now." The
  * client waits only briefly for it and otherwise says its built-in version.
  *
@@ -27,12 +27,12 @@ const MAX_PROMPT_CHARS = 1500;
 
 export function createAckWriter(model: ModelClient, opts: { timeoutMs?: number } = {}): AckWriterFn {
   return async (prompt, signal) => {
-    const timeout = AbortSignal.timeout(opts.timeoutMs ?? 4000);
+    const timeout = AbortSignal.timeout(opts.timeoutMs ?? 6000);
     const res = await model.complete({
       system: ACK_SYSTEM,
       messages: [{ role: 'user', content: [{ type: 'text', text: prompt.slice(0, MAX_PROMPT_CHARS) }] }],
       tools: [],
-      maxTokens: 60,
+      maxTokens: 512, // room for medium-effort thinking; the sentence is capped below
       signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     });
     const text = res.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join(' ');

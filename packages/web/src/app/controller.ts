@@ -19,11 +19,11 @@
  *   normal utterance (routed as above). Nothing real said -> playback resumes.
  *
  * Middleware (@voice-coder/middleware), deterministic and checked first:
- *   "Claude recap" / "recap" -> instant recap of the last 3 turns (Haiku text
+ *   "Claude recap" / "recap" -> instant recap of the last 3 turns (model text
  *   if prefetched, else built from the turns' voice replies); each further
  *   "recap" goes one turn back (next step precomputed); "done" returns.
  *   Prompts to the agent -> a short "starting on it" sentence at once (model-
- *   written via ackWriter within 2 s, else built in), then after every 5 s
+ *   written via ackWriter within 3 s, else built in), then after every 5 s
  *   of silence an update on what was found, decided or done (model-written
  *   via progressWriter when ready, else the agent's own note or a summary of
  *   its steps) until the reply arrives.
@@ -196,7 +196,7 @@ export interface AppControllerDeps {
 }
 
 /** How long a prompt's acknowledgement waits for the model's sentence before the built-in one. */
-export const ACK_WAIT_MS = 2000; // Haiku measured ~1.3 s from the browser on Railway
+export const ACK_WAIT_MS = 3000; // client model (Sonnet 5.5, medium); else the built-in sentence
 
 /** How long a recap waits for a summary that is being written before using the built-in one. */
 export const RECAP_WAIT_MS = 6000;
