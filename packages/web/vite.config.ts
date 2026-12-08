@@ -6,7 +6,12 @@ const railwayHost = process.env.RAILWAY_PUBLIC_DOMAIN;
 
 export default defineConfig({
   plugins: [react()],
-  server: { port: Number(process.env.PORT) || 5173, strictPort: true },
+  server: {
+    port: Number(process.env.PORT) || 5173,
+    strictPort: true,
+    // Dev only: the app server (npm start -w @voice-coder/server) handles /api.
+    proxy: { '/api': { target: process.env.VC_SERVER_URL || 'http://localhost:8787', ws: true } },
+  },
   preview: {
     port: Number(process.env.PORT) || 4173,
     strictPort: true,
