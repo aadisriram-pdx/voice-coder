@@ -384,3 +384,42 @@ test('ask flow: "pick" means the option last read out — just after the next on
     c.dispose();
   }
 });
+
+test('mute: the mic closes (no listening, no barge-in) while replies carry on; tap or the button unmutes; "mute" by voice', async () => {
+  const gateway = new MockGateway({ stepMs: 0, toolMs: 0, connectMs: 0 });
+  const speechIn = new FakeSpeechInput();
+  const speechOut = new FakeSpeechOutput(0);
+  const c = new AppController({ gateway, speechIn, speechOut, initialMode: 'voice', micMode: 'open', progressUpdates: false });
+  await c.start();
+  const s = () => c.getState();
+
+  c.orbTap();
+  assert.equal(s().mic, 'listening');
+  c.toggleMute();
+  assert.deepEqual([s().muted, s().openMic, s().mic, speechIn.listening], [true, true, 'off', false]);
+  assert.equal(voicePhase(s()), 'idle');
+
+  // A typed prompt still runs and its reply plays, but the mic is not armed for barge-in.
+  c.submit('run the tests', 'text');
+  await waitFor(() => s().agent === 'idle' && s().playback?.finished === true);
+  assert.match(speechOut.spoken.at(-1)!, /fifty one tests pass/);
+  assert.equal(s().mic, 'off');
+  assert.equal(speechIn.listening, false);
+  c.startListening(); // nothing reopens it while muted
+  assert.equal(speechIn.listening, false);
+
+  // The orb unmutes (it does not end the conversation); listening resumes.
+  c.orbTap();
+  assert.deepEqual([s().muted, s().openMic, s().mic, speechIn.listening], [false, true, 'listening', true]);
+
+  // "mute" by voice: muted, conversation kept, nothing sent.
+  const users = s().conversation.items.filter((i) => i.kind === 'user').length;
+  speechIn.say('Mute the mic.');
+  speechIn.stop();
+  await waitFor(() => s().muted);
+  assert.deepEqual([s().openMic, s().mic, speechIn.listening], [true, 'off', false]);
+  assert.equal(s().conversation.items.filter((i) => i.kind === 'user').length, users);
+  c.toggleMute();
+  assert.equal(s().mic, 'listening');
+  c.dispose();
+});

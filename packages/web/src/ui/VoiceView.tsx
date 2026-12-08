@@ -20,6 +20,7 @@ const ORB: Record<VoicePhase, { icon: string; caption: string }> = {
 
 /** Open mic: the orb starts the conversation, sends mid-sentence, otherwise ends it. */
 function orbFor(state: AppState, phase: VoicePhase): { icon: string; caption: string } {
+  if (state.muted && phase !== 'offline') return { icon: 'ph-microphone-slash', caption: 'Muted · tap to unmute' };
   if (state.micMode !== 'open' || phase === 'offline') return ORB[phase];
   if (!state.openMic) return { icon: 'ph-microphone', caption: 'Tap to start talking' };
   if (phase === 'listening') return { icon: 'ph-paper-plane-tilt', caption: 'Tap to send' };
@@ -37,7 +38,7 @@ export function VoiceView({ state, controller, lyricSize = 30, demoButton = fals
   const q = state.question?.question;
   const ask = state.ask;
   const showWait = !!q && !compact && (phase === 'waiting' || !!ask);
-  const ringsOn = state.openMic || phase === 'listening' || phase === 'waiting' || phase === 'speaking';
+  const ringsOn = !state.muted && (state.openMic || phase === 'listening' || phase === 'waiting' || phase === 'speaking');
   const running = state.agent === 'running';
   const orbLook = orbFor(state, phase);
 
@@ -55,7 +56,7 @@ export function VoiceView({ state, controller, lyricSize = 30, demoButton = fals
 
       <div className="voice-status">
         <Wave phase={phase} />
-        <span data-testid="status">{phase === 'listening' && state.partial ? `“${state.partial}”` : state.openMic && phase === 'idle' ? 'Listening' : STATUS_LABEL[phase]}</span>
+        <span data-testid="status">{state.muted && phase === 'idle' ? 'Muted' : phase === 'listening' && state.partial ? `“${state.partial}”` : state.openMic && phase === 'idle' ? 'Listening' : STATUS_LABEL[phase]}</span>
         <span className="grow" />
         <ShelfButton state={state} controller={controller} />
         {state.recapMode && (
@@ -69,6 +70,16 @@ export function VoiceView({ state, controller, lyricSize = 30, demoButton = fals
             </button>
           </>
         )}
+        <button
+          className={`tag tag-outline mute-btn${state.muted ? ' on' : ''}`}
+          data-testid="mute"
+          aria-pressed={state.muted}
+          aria-label={state.muted ? 'Unmute the mic' : 'Mute the mic'}
+          onClick={() => controller.toggleMute()}
+        >
+          <Icon name={state.muted ? 'ph-microphone-slash' : 'ph-microphone'} />
+          {state.muted ? 'Muted' : 'Mute'}
+        </button>
         <button className="tag tag-outline speed" data-testid="speed" onClick={() => controller.cycleSpeed()} aria-label="Playback speed">
           {state.speed}×
         </button>
