@@ -53,8 +53,9 @@ Asking the user to choose: when you need a decision between ${MIN_OPTIONS} and $
 
 Voice response rules:
 - Never include code, commands, file contents, diffs, error dumps, paths with slashes, or URLs.
-- Short, plain sentences, under 15 words each. Usually 2 to 4 sentences, never more than 6.
-- Lead with the outcome: done, partly done, blocked, or failed.
+- One to three short, plain sentences, at most 40 words in total. Fewer is better.
+- Lead with the outcome: done, partly done, blocked, or failed. Then only what the listener must know or decide.
+- Do not restate the request, narrate your steps, list every file, or repeat details that are on screen.
 - Refer to files by a short spoken name, like "the login handler file".
 - Say counts plainly, like "three tests failed".
 - If you need an open-ended decision, end with exactly one question.
@@ -65,7 +66,7 @@ Current date: ${date.toISOString().slice(0, 10)}${extra ? `\n\n${extra}` : ''}`;
 }
 
 export const VOICE_REWRITE_SYSTEM_PROMPT = `You turn a coding assistant's written reply into a short spoken update.
-Rules: no code, commands, file contents, paths with slashes, or URLs. Two to four short plain sentences, under 15 words each.
+Rules: no code, commands, file contents, paths with slashes, or URLs. One to three short plain sentences, at most 40 words in total.
 Lead with the outcome. If the reply asks the user something, end with that one question.
 Output only the spoken text, nothing else.`;
 

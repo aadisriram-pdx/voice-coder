@@ -46,7 +46,7 @@ export function parseFinalMessage(raw: string): ParsedFinal {
   // <ask_user> is a separate channel (see question.ts); it never leaks into text or voice.
   const text = stripAskSections(tagged ?? removeSection(raw, VOICE_TAG)).trim();
   const voiceRaw = extract(raw, VOICE_TAG);
-  const voice = voiceRaw === null ? null : toSpeakable(voiceRaw);
+  const voice = voiceRaw === null ? null : capVoice(toSpeakable(voiceRaw));
   return { text, voice: voice && voice.length > 0 ? voice : null };
 }
 
@@ -96,4 +96,37 @@ export function heuristicVoice(text: string, maxSentences = 3, maxChars = 400): 
   }
   if (!out) out = `${speakable.slice(0, maxChars).replace(/\s+\S*$/, '')}.`;
   return out;
+}
+
+/** Hard ceiling on spoken length, enforced in code whatever the model does. */
+export const MAX_VOICE_WORDS = 50;
+
+/**
+ * Trims speakable text to whole sentences within `maxWords`. The first
+ * sentence is always kept (cut at the limit if it alone is too long), and a
+ * closing question is kept even when sentences before it are dropped, so a
+ * request for a decision is never lost. Idempotent.
+ */
+export function capVoice(voice: string, maxWords = MAX_VOICE_WORDS): string {
+  const words = (s: string) => s.split(/\s+/).filter(Boolean).length;
+  if (words(voice) <= maxWords) return voice;
+  const sentences = voice.match(/[^.!?]+[.!?]+["')]*|[^.!?]+$/g)?.map((x) => x.trim()).filter(Boolean) ?? [voice];
+  const last = sentences.at(-1)!;
+  const question = /\?["')]*$/.test(last) && sentences.length > 1 ? last : null;
+  const budget = maxWords - (question ? words(question) : 0);
+  const kept: string[] = [];
+  let used = 0;
+  for (const s of question ? sentences.slice(0, -1) : sentences) {
+    const n = words(s);
+    if (kept.length > 0 && used + n > budget) break;
+    if (kept.length === 0 && n > budget) {
+      kept.push(s.split(/\s+/).slice(0, Math.max(budget, 8)).join(' ').replace(/[,;:]$/, '') + '.');
+      used = budget;
+      break;
+    }
+    kept.push(s);
+    used += n;
+  }
+  if (question) kept.push(question);
+  return kept.join(' ');
 }
