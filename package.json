@@ -1,0 +1,11 @@
+{
+  "name": "voice-coder",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "engines": { "node": ">=22.18" },
+  "scripts": {
+    "test": "npm test --workspaces --if-present",
+    "test:live": "npm run test:live --workspaces --if-present"
+  }
+}
