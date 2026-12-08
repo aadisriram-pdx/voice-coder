@@ -37,7 +37,7 @@ export const DEMO_SCRIPT: readonly DemoStep[] = [
   {
     kind: 'prompt',
     label: 'Opening prompt',
-    text: 'Build an app that tracks the Formula 1 calendar and all news articles about my favorite driver. Give me some choices of drivers to choose from.',
+    text: 'Build an app that tracks the Formula 1 calendar and all news articles about my favorite driver. Ask me which driver I want to follow.',
   },
   { kind: 'prompt', label: 'Last race stats, with Peek', text: 'Add stats about the last race.', peek: true },
   { kind: 'prompt', label: 'Next race stats', text: 'Now add stats about the next race.' },
