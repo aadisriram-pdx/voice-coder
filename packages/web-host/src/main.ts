@@ -6,6 +6,7 @@ import { createAnthropicClient } from '@voice-coder/coding-agent';
 import { createDeepgramClient } from '@voice-coder/deepgram';
 import { ConfigError, loadConfig } from './config.ts';
 import { createAckWriter } from './ack.ts';
+import { createProgressWriter } from './progress.ts';
 import { createRecapSummarizer } from './recap.ts';
 import { createWebHost } from './server.ts';
 
@@ -28,6 +29,7 @@ const host = createWebHost({
     ? createRecapSummarizer(createAnthropicClient({ apiKey: cfg.anthropicApiKey, model: cfg.recapModel, effort: cfg.recapEffort }))
     : null,
   ack: cfg.anthropicApiKey ? createAckWriter(createAnthropicClient({ apiKey: cfg.anthropicApiKey, model: cfg.ackModel, effort: null })) : null,
+  progress: cfg.anthropicApiKey ? createProgressWriter(createAnthropicClient({ apiKey: cfg.anthropicApiKey, model: cfg.ackModel, effort: null })) : null,
 });
 
 host.server.listen(Number(process.env.PORT) || cfg.port, '0.0.0.0', () => {

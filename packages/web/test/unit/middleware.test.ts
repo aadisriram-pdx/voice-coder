@@ -6,13 +6,13 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { RecapRequest } from '@voice-coder/middleware';
+import type { ProgressRequest, RecapRequest } from '@voice-coder/middleware';
 import { AppController, voicePhase, type Mode } from '../../src/app/controller.ts';
 import { MockGateway } from '../../src/gateway/mock-gateway.ts';
 import { FakeSpeechInput, FakeSpeechOutput } from '../../src/speech/fake-speech.ts';
 import { waitFor } from './helpers.ts';
 
-function setup(opts: { toolMs?: number; mode?: Mode; summarizer?: (r: RecapRequest) => Promise<string>; ackWriter?: (p: string) => Promise<string> } = {}) {
+function setup(opts: { toolMs?: number; mode?: Mode; summarizer?: (r: RecapRequest) => Promise<string>; ackWriter?: (p: string) => Promise<string>; progressWriter?: (r: ProgressRequest) => Promise<string> } = {}) {
   let now = 0;
   const gateway = new MockGateway({ stepMs: 0, toolMs: opts.toolMs ?? 0, connectMs: 0 });
   const speechIn = new FakeSpeechInput();
@@ -27,6 +27,7 @@ function setup(opts: { toolMs?: number; mode?: Mode; summarizer?: (r: RecapReque
     progressIntervalMs: 5000,
     recapSummarizer: opts.summarizer ?? null,
     ackWriter: opts.ackWriter ?? null,
+    progressWriter: opts.progressWriter ?? null,
   });
   return { c, gateway, speechIn, speechOut, advance: (ms: number) => (now += ms) };
 }
@@ -67,7 +68,7 @@ test('the acknowledgement is the model\'s sentence when it arrives in time; buil
   assert.match(slow.speechOut.spoken.join(' '), /fifty one tests pass/);
 });
 
-test('after 5 s of silence while working: the newest update, else "continuing"; nothing once the reply is in', async () => {
+test('after 5 s of silence while working: what happened since (the agent\'s note, else a summary), never a canned "continuing"; nothing once the reply is in', async () => {
   const { c, speechOut, advance } = setup({ toolMs: 60_000 });
   await c.start();
   c.submit('fix the bash env leak', 'voice');
@@ -78,17 +79,42 @@ test('after 5 s of silence while working: the newest update, else "continuing"; 
   assert.equal(speechOut.spoken.length, 1, 'not yet');
   advance(1000);
   c.pulse();
-  assert.equal(speechOut.spoken.at(-1), 'Reading bash.ts.');
+  assert.equal(speechOut.spoken.at(-1), 'Let me look at the relevant code first.', "the agent's own note");
   await waitFor(() => !c.getState().announcement);
   advance(5000);
   c.pulse();
-  assert.equal(speechOut.spoken.at(-1), 'Continuing to work on this.');
+  assert.equal(speechOut.spoken.at(-1), 'Still on it.', 'nothing new yet');
+  await waitFor(() => !c.getState().announcement);
+  advance(60_000);
+  c.pulse();
+  assert.equal(speechOut.spoken.at(-1), 'Still on it, about a minute in.');
   c.abort();
   await idle(c);
   const n = speechOut.spoken.length;
   advance(20_000);
   c.pulse();
   assert.equal(speechOut.spoken.length, n, 'loop stopped at turn_end');
+});
+
+test('progress updates come from the model when it is ready in time, written from the agent\'s recent steps', async () => {
+  const asked: ProgressRequest[] = [];
+  const { c, speechOut, advance } = setup({
+    toolMs: 60_000,
+    progressWriter: async (r) => (asked.push(r), 'I found the bash tool and I am about to stop it passing secrets to child processes.'),
+  });
+  await c.start();
+  c.submit('fix the bash env leak', 'voice');
+  await waitFor(() => !c.getState().announcement);
+  await waitFor(() => c.getState().conversation.activity?.startsWith('Reading') === true);
+  advance(2600);
+  c.pulse(); // asks the writer ahead of time
+  assert.deepEqual(asked[0]?.recent, ['Note: Let me look at the relevant code first.', 'Read bash.ts']);
+  await new Promise((r) => setTimeout(r, 0));
+  advance(2400);
+  c.pulse();
+  assert.equal(speechOut.spoken.at(-1), 'I found the bash tool and I am about to stop it passing secrets to child processes.');
+  c.abort();
+  await idle(c);
 });
 
 test('"Claude recap" answers instantly from the turn log, never reaches the agent; recap steps back; done returns', async () => {

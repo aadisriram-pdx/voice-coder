@@ -20,7 +20,7 @@
 import { localShelfStore } from './shelf-store.ts';
 import type { HostConfig } from '@voice-coder/web-host-api';
 import { deepgramTokens, deviceSessionId } from './access.ts';
-import type { RecapSummarizer } from '@voice-coder/middleware';
+import type { ProgressRequest, RecapSummarizer } from '@voice-coder/middleware';
 import { AppController, PEEK_STYLES, type Mode, type PeekStyle } from './controller.ts';
 import { MockGateway } from '../gateway/mock-gateway.ts';
 import { WebSocketGateway } from '../gateway/ws-gateway.ts';
@@ -120,8 +120,23 @@ export function composeApp(search: string, env: ComposeEnv): AppController {
         }
       : null;
 
+  const progressWriter =
+    env.host?.progress && code
+      ? async (req: ProgressRequest) => {
+          const r = await fetch(`${env.origin}/api/progress`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${code}`, 'Content-Type': 'application/json' },
+            body: JSON.stringify(req),
+            signal: AbortSignal.timeout(4000),
+          });
+          if (!r.ok) throw new Error(`progress ${r.status}`);
+          return ((await r.json()) as { text: string }).text;
+        }
+      : null;
+
   const controller = new AppController({
     ackWriter,
+    progressWriter,
     recapSummarizer,
     gateway,
     speechIn,

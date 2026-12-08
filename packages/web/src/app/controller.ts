@@ -23,8 +23,10 @@
  *   if prefetched, else built from the turns' voice replies); each further
  *   "recap" goes one turn back (next step precomputed); "done" returns.
  *   Prompts to the agent -> a short "starting on it" sentence at once (model-
- *   written via ackWriter within 2 s, else built in), then the
- *   latest update after every 5 s of silence until the reply arrives.
+ *   written via ackWriter within 2 s, else built in), then after every 5 s
+ *   of silence an update on what was found, decided or done (model-written
+ *   via progressWriter when ready, else the agent's own note or a summary of
+ *   its steps) until the reply arrives.
  *   Middleware speech is an "announcement": spoken, interruptible, not karaoke.
  *   "rewind" in recap mode (or the Rewind button): files and the agent's
  *   memory go back to right after the turn being heard about (past the first
@@ -84,6 +86,7 @@ import {
   shelve,
   spokenShelf,
   type AskSnapshot,
+  type ProgressWriter,
   type RecapResult,
   type RecapSummarizer,
   type ShelfCommand,
@@ -186,6 +189,8 @@ export interface AppControllerDeps {
   micMode?: MicMode;
   /** Persists the shelf on this device (default: memory only). */
   shelfStore?: ShelfStore;
+  /** Writes spoken progress updates from the agent's recent steps (server /api/progress). Without it the built-in summary is said. */
+  progressWriter?: ProgressWriter | null;
   /** Writes the instant "starting on it" sentence (server /api/ack). Without it the built-in one is said. */
   ackWriter?: ((prompt: string) => Promise<string>) | null;
 }
@@ -262,7 +267,7 @@ export class AppController {
     this.#out = deps.speechOut;
     this.#bargeIn = deps.bargeIn ?? true;
     this.#book = new RecapBook({ summarizer: deps.recapSummarizer ?? null });
-    this.#progress = new ProgressLoop({ intervalMs: deps.progressIntervalMs ?? 5000 });
+    this.#progress = new ProgressLoop({ intervalMs: deps.progressIntervalMs ?? 5000, writer: deps.progressWriter ?? null });
     this.#now = deps.now ?? (() => Date.now());
     this.#tickMs = deps.tickMs ?? 500;
     this.#progressUpdates = deps.progressUpdates ?? true;
