@@ -8,7 +8,7 @@ import {
 } from '../src/config/api-key.ts';
 import { createWorkspace, type Workspace } from './harness/workspace.ts';
 
-const SECRET = 'sk-ant-test-0123456789';
+const SECRET = 'sk-ant-test-0123456789'; // rules:allow no-secrets (fake fixture key)
 let ws: Workspace;
 
 before(async () => {
